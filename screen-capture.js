@@ -1,8 +1,8 @@
-import { recognizeSessionFrame } from './ocr-image.js?v=0.8.5';
-import { loadMapCatalog } from './map-catalog.js?v=0.8.5';
-import { createOcrWorker } from './ocr-worker.js?v=0.8.5';
-import { freshFinishReading, recordLiveProgress } from './session.js?v=0.8.5';
-import { setupCaptureZones } from './screen-zones.js?v=0.8.5';
+import { recognizeSessionFrame } from './ocr-image.js?v=0.8.6';
+import { loadMapCatalog } from './map-catalog.js?v=0.8.6';
+import { createOcrWorker } from './ocr-worker.js?v=0.8.6';
+import { freshFinishReading, recordLiveProgress } from './session.js?v=0.8.6';
+import { setupCaptureZones } from './screen-zones.js?v=0.8.6';
 
 const INTERVAL = 3500;
 const STALE_AFTER = 15000;
@@ -121,7 +121,7 @@ export function setupScreenCapture(getSession, applyValues) {
       $('screen-exp-time').textContent = [
         exp && stamp(exp),
         live.pendingLevel && 'Confirmando cambio de nivel',
-        exp?.level > session.initialLevel && 'Completa la EXP requerida al finalizar'
+        exp?.rate === null && exp.level > session.initialLevel && 'EXP/h pendiente · revisa los valores al finalizar'
       ].filter(Boolean).join(' · ');
       $('screen-mesos').textContent = mesos ? [
         FORMAT.format(mesos.value),
