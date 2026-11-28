@@ -1,5 +1,9 @@
 const STORAGE_KEY = 'msproject-tracker.capture-zones';
-const fields = ['exp', 'mesos'];
+const hints = {
+  exp: 'Marca dos esquinas alrededor del número de EXP en la barra inferior. Puedes incluir la etiqueta EXP.',
+  mesos: 'Marca dos esquinas que encierren la casilla blanca completa del saldo. El inventario debe estar abierto.',
+  map: 'Marca las líneas de texto debajo del título del minimapa. Deja fuera el icono y el dibujo del mapa.'
+};
 
 function loadZones() {
   try {
@@ -24,7 +28,7 @@ export function setupCaptureZones(getFrame, reread) {
   function forFrame(current, resolution = current.captureResolution) {
     const { width, height } = current;
     const saved = stored[resolution];
-    return Object.fromEntries(fields.flatMap(field => {
+    return Object.fromEntries(Object.keys(hints).flatMap(field => {
       const box = saved?.[field];
       if (!box || ![box.x0, box.x1, box.y0, box.y1].every(Number.isFinite) ||
         box.x0 < 0 || box.y0 < 0 || box.x1 > width || box.y1 > height ||
@@ -39,9 +43,7 @@ export function setupCaptureZones(getFrame, reread) {
     image.width = frame.width;
     image.height = frame.height - top;
     image.getContext('2d').drawImage(frame, 0, top, image.width, image.height, 0, 0, image.width, image.height);
-    $('screen-zone-hint').textContent = kind.value === 'exp'
-      ? 'Marca dos esquinas alrededor del número de EXP en la barra inferior. Puedes incluir la etiqueta EXP.'
-      : 'Marca dos esquinas que encierren la casilla blanca completa del saldo. El inventario debe estar abierto.';
+    $('screen-zone-hint').textContent = hints[kind.value];
     anchor = selection = null;
     marker.hidden = true;
     apply.disabled = true;

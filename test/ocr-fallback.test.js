@@ -87,12 +87,13 @@ test('elimina el fragmento del icono del minimapa y conserva el nombre y el áre
   globalThis.document = { createElement: () => new PixelCanvas() };
   let parameters;
   let mapText = 'P) | Kerning City Subway\nLine 1 <Area 2>';
+  let mapTitle = 'MINI MAP';
   const worker = {
     setParameters: async options => { parameters = options; },
     recognize: async () => {
       let text = '';
       if (!parameters.tessedit_char_whitelist) {
-        if (parameters.tessedit_pageseg_mode === '7') text = 'MINI MAP';
+        if (parameters.tessedit_pageseg_mode === '7') text = mapTitle;
         if (parameters.tessedit_pageseg_mode === '6') text = mapText;
       }
       return { data: { text, blocks: [] } };
@@ -105,6 +106,19 @@ test('elimina el fragmento del icono del minimapa y conserva el nombre y el áre
     mapText = 'B-3 Area\nLine 1 <Area 2>';
     const clean = await recognizeSessionFrame(worker, source, () => false, true, false);
     assert.equal(clean.map, 'B-3 Area · Line 1 <Area 2>');
+    const moved = new Uint8ClampedArray(data.length);
+    for (let y = 7; y < 60; y += 1) {
+      for (let x = 5; x < 220; x += 1) {
+        const iconPixels = y >= 24 && y < 56 && x < 35;
+        const color = iconPixels ? (x < 19 ? [60, 75, 86, 255] : [218, 227, 239, 255])
+          : data.subarray((y * width + x) * 4, (y * width + x) * 4 + 4);
+        moved.set(color, ((y + 300) * width + x + 550) * 4);
+      }
+    }
+    mapTitle = 'MIMI MFA';
+    mapText = 'Victoria Road\nKerning City';
+    const visual = await recognizeSessionFrame(worker, { ...source, data: moved }, () => false, true, false);
+    assert.equal(visual.map, 'Victoria Road · Kerning City');
   } finally {
     if (previous === undefined) delete globalThis.document;
     else globalThis.document = previous;

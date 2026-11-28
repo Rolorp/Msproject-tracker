@@ -19,18 +19,18 @@ test('localiza la EXP y el nivel con la barra inferior centrada en una ventana a
   assert.ok(regions.level.x0 <= 624 && regions.level.x1 > 667 && regions.level.y1 >= 1419);
 });
 
-test('localiza la cabecera gris del minimapa desplazado con dos escalas de interfaz', () => {
+test('localiza la cabecera del minimapa en la parte inferior derecha con dos escalas', () => {
   for (const scale of [1, 2]) {
     const width = 1280 * scale, height = 720 * scale;
     const data = new Uint8ClampedArray(width * height * 4);
-    for (let y = 18 * scale; y < 35 * scale; y += 1) {
-      for (let x = 71 * scale; x < 327 * scale; x += 1) {
-        if (y >= 22 * scale && y < 29 * scale && x < 135 * scale && x % (6 * scale) < 3 * scale) continue;
+    for (let y = 455 * scale; y < 472 * scale; y += 1) {
+      for (let x = 920 * scale; x < 1176 * scale; x += 1) {
+        if (y >= 459 * scale && y < 466 * scale && x < 984 * scale && x % (6 * scale) < 3 * scale) continue;
         data.set([202, 204, 206, 255], (y * width + x) * 4);
       }
     }
     assert.ok(minimapHeaderRegions({ data, width, height }).some(box =>
-      Math.abs(box.x0 - 71 * scale) <= scale && box.x1 >= 325 * scale && box.y1 >= 34 * scale));
+      Math.abs(box.x0 - 920 * scale) <= scale && box.x1 >= 1174 * scale && box.y1 >= 471 * scale));
   }
 });
 
@@ -45,9 +45,15 @@ test('identifica filas por estructura de paneles y la casilla de mesos', () => {
 
 test('la detección sigue los paneles cuando se desplazan', () => {
   const original = detectPanelRegions(panelImage());
-  const shifted = detectPanelRegions(panelImage({ offset: 37 }));
+  const image = panelImage({ offset: 97 });
+  const verticalOffset = 145;
+  const stride = image.width * 4;
+  image.data.copyWithin(verticalOffset * stride, 0, (image.height - verticalOffset) * stride);
+  image.data.fill(255, 0, verticalOffset * stride);
+  const shifted = detectPanelRegions(image);
   assert.equal(shifted.length, original.length);
-  assert.ok(shifted.every((region, index) => Math.abs(region.x0 - original[index].x0 - 37) < 2));
+  assert.ok(shifted.every((region, index) => Math.abs(region.x0 - original[index].x0 - 97) < 2 &&
+    Math.abs(region.y0 - original[index].y0 - verticalOffset) < 2));
 });
 
 test('el inventario puede estar a la derecha de la ficha y de sus detalles', () => {

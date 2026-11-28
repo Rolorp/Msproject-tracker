@@ -271,34 +271,37 @@ export function hudIdentityBox(height, hpX, gap, top) {
 
 export function minimapHeaderRegions({ data, width, height }) {
   const step = Math.max(1, Math.round(height / 900));
-  const right = Math.floor(width * .48);
-  const bottom = Math.floor(height * .24);
   const minimum = Math.max(42, width * .034);
   const bridge = Math.max(4, Math.round(width * .009));
   const bands = [];
-  for (let y = 0; y < bottom; y += step) {
+  let active = [];
+  for (let y = 0; y < height; y += step) {
+    active = active.filter(candidate => y - candidate.y1 <= step * 3);
     let left = -1, last = -1;
-    for (let x = 0; x <= right + bridge; x += step) {
+    for (let x = 0; x < width + step; x += step) {
       const i = (y * width + x) * 4;
       const r = data[i], g = data[i + 1], b = data[i + 2];
-      if (x < right && Math.min(r, g, b) >= 165 && Math.max(r, g, b) - Math.min(r, g, b) <= 52) {
+      if (x < width && Math.min(r, g, b) >= 165 && Math.max(r, g, b) - Math.min(r, g, b) <= 52) {
         if (left < 0) left = x;
         last = x;
         continue;
       }
-      if (left < 0 || x - last <= bridge) continue;
-      if (last - left >= minimum) {
-        const band = bands.find(candidate => y - candidate.y1 <= step * 3 &&
+      if (left < 0 || (x + step < width && x - last <= bridge)) continue;
+      if (last - left >= minimum && last - left < width * .56) {
+        const band = active.find(candidate =>
           Math.abs(candidate.x0 - left) <= bridge && Math.abs(candidate.x1 - last) <= bridge * 2);
-        if (band) band.y1 = y + step;
-        else bands.push({ x0: left, x1: last + step, y0: y, y1: y + step });
+        if (band) band.y1 = Math.min(height, y + step);
+        else {
+          const candidate = { x0: left, x1: Math.min(width, last + step), y0: y, y1: Math.min(height, y + step) };
+          bands.push(candidate);
+          active.push(candidate);
+        }
       }
       left = -1;
     }
   }
   return bands.filter(({ x0, x1, y0, y1 }) => y1 - y0 >= Math.max(5, (x1 - x0) * .024)
-    && y1 - y0 <= (x1 - x0) * .15)
-    .sort((a, b) => a.y0 - b.y0 || (b.x1 - b.x0) - (a.x1 - a.x0)).slice(0, 6);
+    && y1 - y0 <= (x1 - x0) * .15);
 }
 
 export function hudGaugeRegions({ data, width, height }) {

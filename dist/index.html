@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#10241f">
   <meta name="description" content="Mide la EXP y los mesos por hora de tus sesiones de MapleStory Classic World.">
   <title>MSproject tracker</title>
-  <link rel="stylesheet" href="styles.css?v=0.8.3">
-  <script type="module" src="app.js?v=0.8.3"></script>
+  <link rel="stylesheet" href="styles.css?v=0.8.4">
+  <script type="module" src="app.js?v=0.8.4"></script>
 </head>
 <body>
   <header class="topbar">
@@ -160,7 +160,7 @@
   </main>
   <dialog id="screen-zone-dialog" aria-labelledby="screen-zone-heading">
     <div class="section-heading"><h2 id="screen-zone-heading">Zonas de lectura</h2><button id="screen-zone-close" type="button" class="secondary">Cerrar</button></div>
-    <label>Dato<select id="screen-zone-kind"><option value="exp">EXP de la barra inferior</option><option value="mesos">Saldo de mesos del inventario</option></select></label>
+    <label>Dato<select id="screen-zone-kind"><option value="exp">EXP de la barra inferior</option><option value="mesos">Saldo de mesos del inventario</option><option value="map">Nombre del mapa</option></select></label>
     <p id="screen-zone-hint" class="form-hint"></p>
     <div class="screen-zone-preview"><canvas id="screen-zone-image" aria-label="Fotograma para marcar dos esquinas"></canvas><span id="screen-zone-box" hidden></span></div>
     <p id="screen-zone-status" class="form-hint" role="status"></p>
@@ -193,6 +193,6 @@
       <button id="ocr-apply" type="submit" disabled>Aplicar datos revisados</button>
     </form>
   </dialog>
-  <footer>MSproject tracker <span>v0.8.3 · Proyecto de fans independiente</span></footer>
+  <footer>MSproject tracker <span>v0.8.4 · Proyecto de fans independiente</span></footer>
 </body>
 </html>
