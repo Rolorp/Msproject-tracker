@@ -498,10 +498,13 @@ footer {
   padding:1.5rem 2rem 2rem;
   border-top:1px solid var(--line);
   display:flex;
+  flex-wrap:wrap;
   justify-content:space-between;
   color:var(--muted);
   font-size:.8rem;
 }
+
+footer a { color:inherit; }
 
 .message {
   border:1px solid #978255;
