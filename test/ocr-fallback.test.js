@@ -4,6 +4,7 @@ import { recognizeCharacterImage, recognizeSessionFrame } from '../dist/ocr-imag
 import { panelImage } from './helpers/panel-image.js';
 import { detectPanelRegions } from '../dist/ocr-panels.js';
 import { mergeReadings } from '../dist/ocr-evidence.js';
+import { canonicalMapLabel, indexMapLabels } from '../dist/map-catalog.js';
 
 // Pixel transfer stub: the real resize/detection code runs, while OCR faults
 // are injected at its boundary to exercise recovery from unreadable crops.
@@ -123,6 +124,21 @@ test('elimina el fragmento del icono del minimapa y conserva el nombre y el áre
     if (previous === undefined) delete globalThis.document;
     else globalThis.document = previous;
   }
+});
+
+test('el catálogo elimina el prefijo del icono cuando coinciden calle y mapa', () => {
+  const labels = indexMapLabels([
+    { street_name: 'Victoria Road', name: 'Kerning City' },
+    { street_name: 'Kerning City Subway', name: 'Line 1 <Area 1>' },
+    { street_name: 'Kerning City Subway', name: 'Line 1 <Area 2>' },
+    { street_name: 'Dungeon', name: 'Ant Tunnel I' }
+  ]);
+  assert.equal(canonicalMapLabel(['Ry Victoria Road', 'Kerning City'], labels), 'Victoria Road · Kerning City');
+  assert.equal(canonicalMapLabel(['RY Victoria Road Kerning City'], labels), 'Victoria Road · Kerning City');
+  assert.equal(canonicalMapLabel(['P) Kerning City Subway', 'Line 1<Area 2>'], labels), 'Kerning City Subway · Line 1 <Area 2>');
+  assert.equal(canonicalMapLabel(['Victoria Road', 'Unknown Town'], labels), undefined);
+  assert.equal(canonicalMapLabel(['Victoria Road', 'Ant Tunnel I'], labels), undefined);
+  assert.equal(canonicalMapLabel(['Kerning City Subway', 'Line 1 <Area 8>'], labels), undefined);
 });
 
 test('entrega los mesos y el personaje mientras sigue leyendo el minimapa', async () => {

@@ -80,6 +80,8 @@ En los niveles 1 a 49, la captura puede contrastar la EXP leída con el porcenta
 
 El diagnóstico también muestra el personaje y el mapa reconocidos. La captura busca las ventanas visibles en toda la imagen, y reintenta una vez si queda pendiente el saldo en una lectura solicitada o el nombre de un minimapa detectado. Si la lectura del mapa sigue pendiente, puedes marcar sus líneas de texto en **Marcar zonas → Nombre del mapa**. Durante una sesión, pulsa **Leer ahora** para completar los datos del personaje y la ubicación que sigan vacíos.
 
+Al compartir la ventana, el navegador carga una vez por página el catálogo de mapas de [OSMS Data Explorer (@ohmi)](https://osmsdataexplorer.com/), [CC BY 4.0 para su recopilación](https://osmsdataexplorer.com/data/api/v1/LICENSE). El tracker compara localmente la calle y el mapa con el catálogo. Si el catálogo no responde o falta el mapa, usa el texto del minimapa. Los nombres del juego pertenecen a Nexon.
+
 Al pulsar **Finalizar** se congela el cronómetro. Si la última captura completa de nivel, EXP y saldo es de hace dos segundos o menos, se usan esos datos. En los demás casos se toma otra lectura con el reloj detenido. Para completar el saldo pendiente, abre el inventario y pulsa **Leer valores**, o escribe los mesos finales. Pulsa **Calcular y guardar** para registrar la sesión. Puedes detener la captura desde la app o el navegador. La autorización de captura se vuelve a pedir al recargar. El OCR se ejecuta en el navegador y el historial guarda los valores confirmados. Las fotos de sesión también rellenan los campos detectados y permiten corregirlos antes de guardar.
 
 ## Cálculos

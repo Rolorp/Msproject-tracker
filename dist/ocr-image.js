@@ -1,8 +1,9 @@
-import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryLabelRegions, inventoryFooterRegions, hudGaugeRegions, hudIdentityBox, minimapHeaderRegions } from './ocr-panels.js?v=0.8.4';
-import { extractValues, layoutText, OCR_FIELDS, parseHudExp, parseJoinedHudExp } from './ocr-parser.js?v=0.8.4';
-import { extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, hudExperienceFits, mergeReadings } from './ocr-evidence.js?v=0.8.4';
-import { balanceDigits, resizePixels, panelPixels, trimBalanceBorders } from './ocr-pixels.js?v=0.8.4';
-import { parseOcrClass } from './jobs.js?v=0.8.4';
+import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryLabelRegions, inventoryFooterRegions, hudGaugeRegions, hudIdentityBox, minimapHeaderRegions } from './ocr-panels.js?v=0.8.5';
+import { extractValues, layoutText, OCR_FIELDS, parseHudExp, parseJoinedHudExp } from './ocr-parser.js?v=0.8.5';
+import { extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, hudExperienceFits, mergeReadings } from './ocr-evidence.js?v=0.8.5';
+import { balanceDigits, resizePixels, panelPixels, trimBalanceBorders } from './ocr-pixels.js?v=0.8.5';
+import { parseOcrClass } from './jobs.js?v=0.8.5';
+import { canonicalMapLabel } from './map-catalog.js?v=0.8.5';
 
 function imagePixels(image) {
   const canvas = document.createElement('canvas');
@@ -253,6 +254,8 @@ async function readMapLabel(worker, source, box, cancelled, requireTwoLines = fa
     if (cancelled()) return undefined;
     const { data } = await worker.recognize(panelImage(source, box, options));
     const names = mapNames(data.text);
+    const canonical = canonicalMapLabel(names);
+    if (canonical && (!requireTwoLines || names.length === 2 || canonical.includes(' · '))) return canonical.slice(0, 100);
     if (names.length === 2) return names.join(' · ').slice(0, 100);
     singleLine ??= names[0];
   }
@@ -282,6 +285,12 @@ function minimapTextBand(source, box, unit) {
 
 const MINIMAP_TITLE = /^M[I1L]N[I1L]\s*[MN][A4][PF]\b/i;
 
+function withoutMinimapIcon(band, panelLeft) {
+  // The square icon shares the blue strip with the location. Its right edge
+  // is near one strip height from the panel's left border at every UI scale.
+  return { ...band, x0: Math.max(band.x0, panelLeft + (band.y1 - band.y0) * .98) };
+}
+
 async function readMapNearTitle(worker, source, cancelled, candidate) {
   if (cancelled()) return {};
   const box = candidate
@@ -304,7 +313,7 @@ async function readMapNearTitle(worker, source, cancelled, candidate) {
     x0: label.x0 + unit * 4.7, x1: Math.min(source.width, label.x0 + unit * 34),
     y0: label.y1 + unit * .75, y1: Math.min(source.height, label.y1 + unit * 7.9)
   }, unit);
-  return band ? { map: await readMapLabel(worker, source, band, cancelled), mapVisible: true } : {};
+  return band ? { map: await readMapLabel(worker, source, withoutMinimapIcon(band, label.x0), cancelled), mapVisible: true } : {};
 }
 
 function hasMinimapIcon(source, header, band) {
@@ -334,8 +343,11 @@ async function readMinimap(worker, source, cancelled, markedBox) {
     const y0 = header.y1 + height * .14;
     const y1 = Math.min(source.height, header.y1 + Math.max(height * 3.65, width * .21));
     const band = minimapTextBand(source, { x0, x1, y0, y1 }, height);
-    if (band) candidates.push({ title: { ...header, x1: header.x0 + Math.min(width * .6, height * 9) }, band,
-      icon: band.y1 - band.y0 >= width * .11 && hasMinimapIcon(source, header, band) });
+    if (band) {
+      const textBand = withoutMinimapIcon(band, header.x0);
+      candidates.push({ title: { ...header, x1: header.x0 + Math.min(width * .6, height * 9) }, band: textBand,
+        icon: band.y1 - band.y0 >= width * .11 && hasMinimapIcon(source, header, textBand) });
+    }
   }
   candidates.sort((a, b) => Number(b.icon) - Number(a.icon));
   let visualBand, mapVisible = false;
