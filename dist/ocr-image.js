@@ -1,8 +1,8 @@
-import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryLabelRegions, inventoryFooterRegions, hudGaugeRegions, hudIdentityBox, minimapHeaderRegions } from './ocr-panels.js?v=0.8.2';
-import { extractValues, layoutText, OCR_FIELDS, parseHudExp, parseJoinedHudExp } from './ocr-parser.js?v=0.8.2';
-import { extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, hudExperienceFits, mergeReadings } from './ocr-evidence.js?v=0.8.2';
-import { balanceDigits, resizePixels, panelPixels, trimBalanceBorders } from './ocr-pixels.js?v=0.8.2';
-import { parseOcrClass } from './jobs.js?v=0.8.2';
+import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryLabelRegions, inventoryFooterRegions, hudGaugeRegions, hudIdentityBox, minimapHeaderRegions } from './ocr-panels.js?v=0.8.3';
+import { extractValues, layoutText, OCR_FIELDS, parseHudExp, parseJoinedHudExp } from './ocr-parser.js?v=0.8.3';
+import { extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, hudExperienceFits, mergeReadings } from './ocr-evidence.js?v=0.8.3';
+import { balanceDigits, resizePixels, panelPixels, trimBalanceBorders } from './ocr-pixels.js?v=0.8.3';
+import { parseOcrClass } from './jobs.js?v=0.8.3';
 
 function imagePixels(image) {
   const canvas = document.createElement('canvas');
@@ -623,7 +623,7 @@ export async function recognizeSessionFrame(worker, source, cancelled, readDetai
     if (!cancelled() && hud.exp === undefined) {
       hud = await readBottomExp(worker, source, cancelled, hud);
     }
-    if (!cancelled() && (hud.level === undefined || hud.exp === undefined || readDetails && !hud.identity)) {
+    if (!cancelled() && (hud.level === undefined || hud.exp === undefined)) {
       const fallback = await readHudProgress(worker, source, cancelled, hud);
       const level = hud.level ?? fallback.level;
       const expPercent = hud.expPercent ?? fallback.expPercent;
@@ -641,10 +641,6 @@ export async function recognizeSessionFrame(worker, source, cancelled, readDetai
   if (cancelled()) return null;
   const progress = { exp: hud.exp, expSource: hud.exp !== undefined ? 'hud' : null, expMarked: hud.marked };
   if (progress.expSource) onPartial?.({ ...progress, level: hud.level, inventory: 'pending' });
-  const needStats = readDetails || hud.level === undefined;
-  const scale = Math.min(2, 1920 / source.width, 1920 / source.height);
-  const analysis = resizePixels(source, { x0: 0, y0: 0, x1: source.width, y1: source.height }, Math.round(source.width * scale), Math.round(source.height * scale));
-  const regions = detectPanelRegions(analysis, !needStats, { smallCoins: true });
   const lines = [];
   let inventory = 'missing';
   let hudIdentity = {};
@@ -657,25 +653,20 @@ export async function recognizeSessionFrame(worker, source, cancelled, readDetai
       job: parsedJob, specialization: job.specialization || (hudIdentity.job === parsedJob ? hudIdentity.specialization : undefined) || undefined,
       map, mesos: stats.mesos, inventory };
   }
+  function publishPartial() {
+    if (!onPartial || cancelled()) return;
+    const partial = values();
+    if ([partial.exp, partial.level, partial.mesos, partial.name, partial.job, partial.map].some(value => value !== undefined)) {
+      onPartial({ ...partial, inventory: inventory === 'read' ? 'read' : 'pending' });
+    }
+  }
   if (readDetails && !cancelled()) {
     try {
-      map = await readMinimap(worker, source, cancelled);
-    } catch {
-      // The map is optional.
-    }
-    try {
       hudIdentity = await readHudIdentity(worker, source, hud.identity, cancelled);
-      if (!hudIdentity.name || !hudIdentity.job) {
-        const fallback = await readHudIdentityFromLabels(worker, source, cancelled);
-        if (fallback.job && (!hudIdentity.job || fallback.job === hudIdentity.job)) {
-          hudIdentity = { job: fallback.job, specialization: hudIdentity.specialization || fallback.specialization,
-            name: hudIdentity.name || fallback.name };
-        }
-      }
     } catch {
-      // The character panel can still supply the identity fields.
+      // The character panel and HUD labels can still supply the identity.
     }
-    if (!cancelled() && (map || hudIdentity.name || hudIdentity.job)) onPartial?.({ ...values(), inventory: 'pending' });
+    if (hudIdentity.name || hudIdentity.job) publishPartial();
   }
   if (zones.mesos && isMarkedWalletVisible(source, zones.mesos) && !cancelled()) {
     inventory = 'unreadable';
@@ -684,11 +675,17 @@ export async function recognizeSessionFrame(worker, source, cancelled, readDetai
       if (value) {
         inventory = 'read';
         lines.push(`MESOS ${value}`);
+        publishPartial();
       }
     } catch {
       // Automatic detection can still recover a balance from a moved window.
     }
   }
+  if (cancelled()) return null;
+  const needStats = hud.level === undefined || readDetails && (!hudIdentity.name || !hudIdentity.job || !hudIdentity.specialization);
+  const scale = Math.min(2, 1920 / source.width, 1920 / source.height);
+  const analysis = resizePixels(source, { x0: 0, y0: 0, x1: source.width, y1: source.height }, Math.round(source.width * scale), Math.round(source.height * scale));
+  const regions = detectPanelRegions(analysis, !needStats, { smallCoins: true });
   for (const region of regions) {
     if (cancelled()) return null;
     const label = region.label;
@@ -702,6 +699,7 @@ export async function recognizeSessionFrame(worker, source, cancelled, readDetai
         if (value) {
           inventory = 'read';
           lines.push(`MESOS ${value}`);
+          publishPartial();
         }
         continue;
       }
@@ -722,6 +720,27 @@ export async function recognizeSessionFrame(worker, source, cancelled, readDetai
       // Keep the other recognized fields when a single region fails.
     }
   }
+  if (readDetails && !cancelled()) {
+    const known = values();
+    if (!known.name || !known.job) {
+      try {
+        const fallback = await readHudIdentityFromLabels(worker, source, cancelled);
+        if (fallback.job && (!known.job || fallback.job === known.job)) {
+          hudIdentity = { job: fallback.job, specialization: hudIdentity.specialization || fallback.specialization,
+            name: hudIdentity.name || fallback.name };
+        }
+      } catch {
+        // Continue with the parts already read.
+      }
+    }
+    publishPartial();
+    try {
+      map = await readMinimap(worker, source, cancelled);
+      if (map) publishPartial();
+    } catch {
+      // The map is optional.
+    }
+  }
   if (inventory !== 'read' && searchInventory &&
       Math.max(source.width / analysis.width, analysis.width / source.width) > 1.12 && !cancelled()) {
     try {
@@ -732,16 +751,11 @@ export async function recognizeSessionFrame(worker, source, cancelled, readDetai
         if (value) {
           inventory = 'read';
           lines.push(`MESOS ${value}`);
+          publishPartial();
         }
       }
     } catch {
       // A label or footer search remains available when the icon is unclear.
-    }
-  }
-  if (readDetails && !cancelled()) {
-    const partial = values();
-    if ([partial.exp, partial.level, partial.mesos, partial.name, partial.job, partial.map].some(value => value !== undefined)) {
-      onPartial?.({ ...partial, inventory: inventory === 'read' ? 'read' : 'pending' });
     }
   }
   if (inventory !== 'read' && searchInventory && !cancelled()) {

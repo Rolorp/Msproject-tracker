@@ -111,6 +111,67 @@ test('elimina el fragmento del icono del minimapa y conserva el nombre y el áre
   }
 });
 
+test('entrega los mesos y el personaje mientras sigue leyendo el minimapa', async () => {
+  const source = panelImage();
+  const paint = (x0, y0, width, height, rgba) => {
+    for (let y = y0; y < y0 + height; y += 1) {
+      for (let x = x0; x < x0 + width; x += 1) source.data.set(rgba, (y * source.width + x) * 4);
+    }
+  };
+  paint(0, 0, 480, 70, [35, 39, 43, 255]);
+  paint(5, 7, 215, 14, [205, 207, 209, 255]);
+  paint(5, 21, 215, 39, [138, 164, 185, 255]);
+  paint(350, 782, 83, 15, [210, 10, 10, 255]);
+  paint(450, 782, 83, 15, [10, 84, 210, 255]);
+  const previous = globalThis.document;
+  globalThis.document = { createElement: () => new PixelCanvas() };
+  let beginMap, finishMap;
+  const mapStarted = new Promise(resolve => { beginMap = resolve; });
+  const mapResult = new Promise(resolve => { finishMap = resolve; });
+  let mapTitleRead = false;
+  let parameters, partial, reading;
+  const worker = {
+    setParameters: async options => { parameters = options; },
+    recognize: async canvas => {
+      const { tessedit_pageseg_mode: mode, tessedit_char_whitelist: whitelist } = parameters;
+      if (whitelist === 'EXP0123456789.,()%[] ') return { data: { text: 'EXP 85,921 (16.83%)' } };
+      if (whitelist === '0123456789., ') {
+        const word = { text: '174,370', bbox: { x0: 20, x1: canvas.width - 16, y0: 20, y1: 85 } };
+        return { data: { text: word.text, confidence: 95, blocks: [{ paragraphs: [{ lines: [{ words: [word] }] }] }] } };
+      }
+      if (!whitelist && mode === '7') {
+        mapTitleRead = true;
+        return { data: { text: 'MINI MAP' } };
+      }
+      if (!whitelist && mode === '6') {
+        if (!mapTitleRead) return { data: { text: 'Wizard (Fire/Poison)\nNinaMaple' } };
+        beginMap();
+        return mapResult;
+      }
+      return { data: { text: '', blocks: [] } };
+    }
+  };
+  try {
+    const zones = { mesos: { x0: 75, x1: 265, y0: 400, y1: 422 } };
+    reading = recognizeSessionFrame(worker, source, () => false, true, false, zones, current => { partial = current; });
+    await Promise.race([mapStarted, reading.then(() => { throw new Error('No se leyó el minimapa'); })]);
+    assert.equal(partial.exp, 85921);
+    assert.equal(partial.name, 'NinaMaple');
+    assert.equal(partial.job, 'Magician');
+    assert.equal(partial.specialization, 'Wizard (Fire/Poison)');
+    assert.equal(partial.mesos, 174370);
+  } finally {
+    finishMap({ data: { text: 'P) | Kerning City Subway\nLine 1 <Area 2>' } });
+    try {
+      if (reading) await reading;
+    } finally {
+      if (previous === undefined) delete globalThis.document;
+      else globalThis.document = previous;
+    }
+  }
+  assert.equal((await reading).map, 'Kerning City Subway · Line 1 <Area 2>');
+});
+
 test('continúa buscando la cifra de EXP cuando la zona marcada solo devuelve un porcentaje', async () => {
   const width = 1280, height = 720;
   const source = { width, height, data: new Uint8ClampedArray(width * height * 4).fill(255) };

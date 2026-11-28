@@ -1,6 +1,6 @@
 {
   "name": "msproject-tracker",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "private": true,
   "type": "module",
   "description": "Registro de sesiones de MapleStory Classic World",

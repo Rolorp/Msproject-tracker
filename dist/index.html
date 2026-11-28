@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#10241f">
   <meta name="description" content="Mide la EXP y los mesos por hora de tus sesiones de MapleStory Classic World.">
   <title>MSproject tracker</title>
-  <link rel="stylesheet" href="styles.css?v=0.8.2">
-  <script type="module" src="app.js?v=0.8.2"></script>
+  <link rel="stylesheet" href="styles.css?v=0.8.3">
+  <script type="module" src="app.js?v=0.8.3"></script>
 </head>
 <body>
   <header class="topbar">
@@ -92,7 +92,8 @@
             <button id="screen-mark-zones" class="text-button" type="button" hidden>Marcar zonas</button>
           </div>
           <p id="screen-status" class="form-hint" role="status"></p>
-          <dl id="screen-diagnostics" class="screen-diagnostics" aria-label="Diagnóstico de captura">
+          <h3 id="screen-diagnostics-title" class="screen-diagnostics-title">Diagnóstico de captura</h3>
+          <dl id="screen-diagnostics" class="screen-diagnostics" aria-labelledby="screen-diagnostics-title">
             <div><dt>Ventana</dt><dd id="capture-window-state"></dd></div>
             <div><dt>EXP</dt><dd id="capture-exp-state"></dd></div>
             <div><dt>Mesos</dt><dd id="capture-mesos-state"></dd></div>
@@ -192,6 +193,6 @@
       <button id="ocr-apply" type="submit" disabled>Aplicar datos revisados</button>
     </form>
   </dialog>
-  <footer>MSproject tracker <span>v0.8.2 · Proyecto de fans independiente</span></footer>
+  <footer>MSproject tracker <span>v0.8.3 · Proyecto de fans independiente</span></footer>
 </body>
 </html>
