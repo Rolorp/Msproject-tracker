@@ -1,7 +1,7 @@
-import { recognizeSessionFrame } from './ocr-image.js?v=0.8.1';
-import { createOcrWorker } from './ocr-worker.js?v=0.8.1';
-import { freshFinishReading, recordLiveProgress } from './session.js?v=0.8.1';
-import { setupCaptureZones } from './screen-zones.js?v=0.8.1';
+import { recognizeSessionFrame } from './ocr-image.js?v=0.8.2';
+import { createOcrWorker } from './ocr-worker.js?v=0.8.2';
+import { freshFinishReading, recordLiveProgress } from './session.js?v=0.8.2';
+import { setupCaptureZones } from './screen-zones.js?v=0.8.2';
 
 const INTERVAL = 3500;
 const STALE_AFTER = 15000;

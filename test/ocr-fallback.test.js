@@ -76,6 +76,41 @@ test('la lectura de ventana mantiene la EXP pendiente cuando solo se ve la ficha
   }
 });
 
+test('elimina el fragmento del icono del minimapa y conserva el nombre y el área', async () => {
+  const width = 800, height = 500;
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 7; y < 60; y += 1) {
+    const color = y < 21 ? [205, 207, 209, 255] : [138, 164, 185, 255];
+    for (let x = 5; x < 220; x += 1) data.set(color, (y * width + x) * 4);
+  }
+  const previous = globalThis.document;
+  globalThis.document = { createElement: () => new PixelCanvas() };
+  let parameters;
+  let mapText = 'P) | Kerning City Subway\nLine 1 <Area 2>';
+  const worker = {
+    setParameters: async options => { parameters = options; },
+    recognize: async () => {
+      let text = '';
+      if (!parameters.tessedit_char_whitelist) {
+        if (parameters.tessedit_pageseg_mode === '7') text = 'MINI MAP';
+        if (parameters.tessedit_pageseg_mode === '6') text = mapText;
+      }
+      return { data: { text, blocks: [] } };
+    }
+  };
+  try {
+    const source = { width, height, data };
+    const reading = await recognizeSessionFrame(worker, source, () => false, true, false);
+    assert.equal(reading.map, 'Kerning City Subway · Line 1 <Area 2>');
+    mapText = 'B-3 Area\nLine 1 <Area 2>';
+    const clean = await recognizeSessionFrame(worker, source, () => false, true, false);
+    assert.equal(clean.map, 'B-3 Area · Line 1 <Area 2>');
+  } finally {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  }
+});
+
 test('continúa buscando la cifra de EXP cuando la zona marcada solo devuelve un porcentaje', async () => {
   const width = 1280, height = 720;
   const source = { width, height, data: new Uint8ClampedArray(width * height * 4).fill(255) };
