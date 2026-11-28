@@ -1,11 +1,13 @@
-import { recognizeSessionFrame } from './ocr-image.js?v=0.8.2';
-import { createOcrWorker } from './ocr-worker.js?v=0.8.2';
-import { freshFinishReading, recordLiveProgress } from './session.js?v=0.8.2';
-import { setupCaptureZones } from './screen-zones.js?v=0.8.2';
+import { recognizeSessionFrame } from './ocr-image.js?v=0.8.3';
+import { createOcrWorker } from './ocr-worker.js?v=0.8.3';
+import { freshFinishReading, recordLiveProgress } from './session.js?v=0.8.3';
+import { setupCaptureZones } from './screen-zones.js?v=0.8.3';
 
 const INTERVAL = 3500;
 const STALE_AFTER = 15000;
 const INVENTORY_RETRY = 10000;
+const OCR_IDLE_LIMIT = 20000;
+const OCR_FRAME_LIMIT = 40000;
 const FORMAT = new Intl.NumberFormat('es', { maximumFractionDigits: 2 });
 const TIME = new Intl.DateTimeFormat('es', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
@@ -46,7 +48,8 @@ export function setupScreenCapture(getSession, applyValues) {
       : 'Número de EXP pendiente · comprueba la barra o pulsa Marcar zonas';
     const mesosText = diagnosis?.inventory === 'read'
       ? `Saldo leído hace ${age(diagnosis)} s`
-      : diagnosis?.inventory === 'pending' ? 'Saldo pendiente · tiempo de lectura agotado'
+      : diagnosis?.inventory === 'pending' ? (connection?.reading && !diagnosis?.interrupted
+        ? 'Buscando saldo…' : 'Saldo pendiente · lectura interrumpida')
       : diagnosis?.inventory === 'unreadable'
         ? 'Inventario detectado · saldo ilegible'
         : 'Pendiente · abre el inventario';
@@ -134,8 +137,10 @@ export function setupScreenCapture(getSession, applyValues) {
     }
     if (!finishing && values.map === undefined) messages.push('Abre el minimapa para leer la ubicación si quieres registrarla.');
     const populated = ['level', 'exp', 'mesos', 'name', 'job', 'map'].some(field => values[field] !== undefined);
-    notice = conflict || [reused ? 'Valores finales rellenados con la última lectura.'
-      : populated ? 'Valores detectados en el formulario.' : 'No se detectaron valores en esta lectura.', ...messages].join(' ');
+    const interrupted = diagnosis?.timedOut ? 'Se agotó el tiempo de lectura. Los datos encontrados ya están en el formulario.'
+      : diagnosis?.interrupted ? 'La lectura se interrumpió. Los datos encontrados ya están en el formulario.' : '';
+    notice = conflict || [reused ? 'Valores finales rellenados con la última lectura.' : interrupted ||
+      (populated ? 'Valores detectados en el formulario.' : 'No se detectaron valores en esta lectura.'), ...messages].join(' ');
   }
 
   function disconnect(text = 'Captura detenida.') {
@@ -170,7 +175,7 @@ export function setupScreenCapture(getSession, applyValues) {
     clearTimeout(current.timer);
     const session = getSession();
     const phase = session?.status;
-    const readDetails = forReview || force || !current.detailsRead && (!session?.character || !session?.job || !session?.map);
+    const readDetails = forReview || force || !current.detailsRead;
     const currentPhase = () => connection === current && getSession()?.id === session?.id && getSession()?.status === phase;
     if (forReview ? ['running', 'paused'].includes(phase) : phase !== 'running') return;
     const { video, track } = current;
@@ -190,6 +195,7 @@ export function setupScreenCapture(getSession, applyValues) {
     refresh();
     const capturedAt = Date.now();
     let timeout;
+    let timedOut = false;
     try {
       const canvas = document.createElement('canvas');
       const scale = Math.min(1, 3840 / Math.max(video.videoWidth, video.videoHeight));
@@ -230,16 +236,36 @@ export function setupScreenCapture(getSession, applyValues) {
       let expired = false;
       let values;
       try {
+        const maximum = performance.now() + OCR_FRAME_LIMIT;
+        let armDeadline;
+        const deadline = new Promise((_, reject) => {
+          armDeadline = () => {
+            clearTimeout(timeout);
+            timeout = setTimeout(() => {
+              timedOut = true;
+              reject(new Error('Tiempo de lectura agotado'));
+            }, Math.max(0, Math.min(OCR_IDLE_LIMIT, maximum - performance.now())));
+          };
+          armDeadline();
+        });
         values = await Promise.race([
           recognizeSessionFrame(worker, frame, () => expired || !currentPhase(), readDetails, searchInventory,
             captureZones.forFrame(frame, canvas.captureResolution), reading => {
+              if (expired || !currentPhase()) return;
+              const updated = ['name', 'job', 'specialization', 'map', 'level', 'exp', 'mesos']
+                .some(field => reading[field] !== undefined && reading[field] !== partialReading?.[field]);
               partialReading = reading;
-              if (!currentPhase() || !readDetails || !(reading.name || reading.job || reading.map)) return;
-              current.details = reading;
-              if (forReview && !session) applyValues(reading);
+              if (!updated) return;
+              armDeadline();
+              diagnosis = { ...reading, capturedAt };
+              if (readDetails && (reading.name || reading.job || reading.map)) current.details = reading;
+              if (forReview) {
+                review = { values: reading, capturedAt };
+                applyValues(reading);
+              }
               refresh();
             }),
-          new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('Tiempo de lectura agotado')), 20000); })
+          deadline
         ]);
       } catch (error) {
         expired = true;
@@ -252,10 +278,10 @@ export function setupScreenCapture(getSession, applyValues) {
         values = partialReading;
       }
       if (!currentPhase() || !values) return;
-      diagnosis = { ...values, capturedAt };
+      diagnosis = { ...values, capturedAt, interrupted: expired, timedOut };
       if (readDetails) {
-        current.detailsRead = true;
-        current.details = values;
+        current.detailsRead = !expired;
+        if (!expired || values.name || values.job || values.map) current.details = values;
       }
       if (forReview) {
         if (values.name) current.characterName = values.name;
@@ -274,7 +300,9 @@ export function setupScreenCapture(getSession, applyValues) {
           capturedAt,
           values: { ...values, name: current.characterName, exp: live.exp !== previousExp ? values.exp : undefined }
         };
-        notice = values.exp !== undefined
+        notice = timedOut ? 'Se agotó el tiempo de lectura. Se conservaron los valores detectados.'
+          : expired ? 'La lectura se interrumpió. Se conservaron los valores detectados.'
+          : values.exp !== undefined
           ? 'Leyendo el progreso de la sesión.'
           : 'Número de EXP pendiente. Mantén visible la parte inferior del juego.';
       }
@@ -283,9 +311,16 @@ export function setupScreenCapture(getSession, applyValues) {
         current.worker.terminate();
         current.worker = null;
       }
-      if (currentPhase()) notice = phase === 'finishing'
-        ? 'No se completó la lectura final. Abre el inventario y pulsa Leer valores, o escribe los datos finales.'
-        : 'No se pudo leer la ventana. Puedes reintentar o usar una foto.';
+      if (currentPhase()) {
+        if (timedOut) {
+          diagnosis = { capturedAt, inventory: 'pending', interrupted: true, timedOut };
+          if (readDetails) current.detailsRead = false;
+        }
+        notice = timedOut ? 'Se agotó el tiempo sin detectar datos. Vuelve a intentar la lectura.'
+          : phase === 'finishing'
+            ? 'No se completó la lectura final. Abre el inventario y pulsa Leer valores, o escribe los datos finales.'
+            : 'No se pudo leer la ventana. Puedes reintentar o usar una foto.';
+      }
     } finally {
       clearTimeout(timeout);
       current.reading = false;

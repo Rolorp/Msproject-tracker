@@ -250,6 +250,11 @@ p {
   margin:.7rem 0;
 }
 
+.screen-diagnostics-title {
+  margin:1rem 0 0;
+  font-size:.95rem;
+}
+
 .screen-diagnostics div {
   display:grid;
   grid-template-columns:4.5rem minmax(0,1fr);
