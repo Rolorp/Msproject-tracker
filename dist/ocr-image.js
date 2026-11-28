@@ -1,8 +1,8 @@
-import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryLabelRegions, inventoryFooterRegions, hudGaugeRegions, hudIdentityBox } from './ocr-panels.js?v=0.8.0';
-import { extractValues, layoutText, OCR_FIELDS, parseHudExp, parseJoinedHudExp } from './ocr-parser.js?v=0.8.0';
-import { extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, hudExperienceFits, mergeReadings } from './ocr-evidence.js?v=0.8.0';
-import { balanceDigits, resizePixels, panelPixels, trimBalanceBorders } from './ocr-pixels.js?v=0.8.0';
-import { parseOcrClass } from './jobs.js?v=0.8.0';
+import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryLabelRegions, inventoryFooterRegions, hudGaugeRegions, hudIdentityBox, minimapHeaderRegions } from './ocr-panels.js?v=0.8.1';
+import { extractValues, layoutText, OCR_FIELDS, parseHudExp, parseJoinedHudExp } from './ocr-parser.js?v=0.8.1';
+import { extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, hudExperienceFits, mergeReadings } from './ocr-evidence.js?v=0.8.1';
+import { balanceDigits, resizePixels, panelPixels, trimBalanceBorders } from './ocr-pixels.js?v=0.8.1';
+import { parseOcrClass } from './jobs.js?v=0.8.1';
 
 function imagePixels(image) {
   const canvas = document.createElement('canvas');
@@ -152,22 +152,45 @@ function characterName(text) {
   return /^(?=.*[A-Za-z])[A-Za-z0-9]{2,16}$/.test(name) && !parseOcrClass(name).job ? name : undefined;
 }
 
+function hudClass(text) {
+  const clean = text.trim().replace(/^(?:LV[.\s]*)?\d{1,3}\s+/i, '')
+    .split(/\s+(?:[HM]P|EXP)(?=[.\s\[(]|$)/i)[0];
+  return parseOcrClass(clean);
+}
+
+function identityFromLines(text) {
+  const lines = text.split(/\n+/).map(line => line.trim()).filter(Boolean);
+  const classIndex = lines.findIndex(line => hudClass(line).job);
+  if (classIndex < 0) return {};
+  return { ...hudClass(lines[classIndex]), name: characterName(lines[classIndex + 1]) };
+}
+
 async function readHudIdentity(worker, source, box, cancelled) {
   if (!box || box.x1 <= box.x0 || box.y1 <= box.y0 || cancelled()) return {};
   await worker.setParameters({ tessedit_pageseg_mode: '6', tessedit_char_whitelist: '' });
   const { data } = await worker.recognize(panelImage(source, box, { invert: true }));
-  const lines = data.text.trim().split(/\n+/).map(line => line.trim()).filter(Boolean);
-  const classIndex = lines.findIndex(line => parseOcrClass(line).job);
-  const identity = classIndex >= 0 ? parseOcrClass(lines[classIndex]) : {};
-  const name = characterName(lines[classIndex + 1]);
-  if (classIndex >= 0 && name) return { ...identity, name };
+  let identity = identityFromLines(data.text);
+  if (identity.name && identity.specialization) return identity;
 
-  if (!identity.job && !cancelled()) {
+  // The name and job move slightly relative to the filled HP bar with UI scale.
+  const margin = (box.y1 - box.y0) * .24;
+  if (!cancelled()) {
+    const expanded = { x0: Math.max(0, box.x0 - margin * 2), x1: box.x1,
+      y0: Math.max(0, box.y0 - margin), y1: Math.min(source.height, box.y1 + margin) };
+    const { data: retry } = await worker.recognize(panelImage(source, expanded, { invert: true, whiteText: true, height: 120 }));
+    const wider = identityFromLines(retry.text);
+    if (wider.job && (!identity.job || wider.job === identity.job)) {
+      identity = { job: wider.job, specialization: identity.specialization || wider.specialization,
+        name: identity.name || wider.name };
+    }
+  }
+  if ((!identity.job || !identity.specialization) && !cancelled()) {
     await worker.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: '' });
     const { data: job } = await worker.recognize(panelImage(source, { ...box, y1: box.split }, { invert: true }));
-    Object.assign(identity, parseOcrClass(job.text));
+    const parsed = hudClass(job.text);
+    if (parsed.job && (!identity.job || parsed.job === identity.job)) Object.assign(identity, parsed);
   }
-  if (!cancelled()) {
+  if (!identity.name && !cancelled()) {
     await worker.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789' });
     const { data: nameRow } = await worker.recognize(panelImage(source, { ...box, y0: box.split }, { invert: true }));
     identity.name = characterName(nameRow.text);
@@ -175,51 +198,127 @@ async function readHudIdentity(worker, source, box, cancelled) {
   return identity;
 }
 
-async function readMinimap(worker, source, gap, cancelled) {
-  if (cancelled()) return undefined;
-  const bands = [];
-  for (let y = 0; y < Math.min(source.height, gap * .68); y += 1) {
-    let pale = 0, total = 0;
-    for (let x = Math.ceil(gap * .09); x < Math.min(source.width, gap * 1.24); x += 3) {
+async function readHudIdentityFromLabels(worker, source, cancelled) {
+  if (cancelled()) return {};
+  const box = { x0: 0, x1: Math.round(source.width * .86), y0: Math.floor(source.height * .86), y1: source.height };
+  const scale = Math.min(2.5, 2600 / box.x1);
+  const pixels = resizePixels(source, box, Math.round(box.x1 * scale), Math.round((box.y1 - box.y0) * scale));
+  await worker.setParameters({ tessedit_pageseg_mode: '11', tessedit_char_whitelist: '' });
+  const { data } = await worker.recognize(pixelCanvas(pixels), {}, { text: true, blocks: true });
+  const words = wordsOf(data.blocks).filter(word => word.bbox && word.text);
+  const resources = words.filter(word => /^HP(?=[.\s\[(\d]|$)/i.test(word.text));
+  for (const { bbox: hp } of resources.sort((a, b) => b.bbox.y0 - a.bbox.y0)) {
+    const height = hp.y1 - hp.y0;
+    if (height < 5 || hp.y0 < pixels.height * .35) continue;
+    const left = hp.x0 - height * 17;
+    const nearHp = words.filter(({ bbox }) => bbox.x0 >= left && bbox.x1 <= hp.x0 &&
+      Math.abs(bbox.y0 - hp.y0) <= height * .8).sort((a, b) => a.bbox.x0 - b.bbox.x0);
+    const classWords = nearHp.filter(word => !/^LV[.]?$|^\d{1,3}$/i.test(word.text));
+    const identity = hudClass(classWords.map(word => word.text).join(' '));
+    if (!identity.job) continue;
+    const first = classWords[0].bbox;
+    const names = words.filter(({ bbox }) => Math.abs(bbox.x0 - first.x0) <= height * 1.3 &&
+      bbox.y0 >= first.y0 + height * .8 && bbox.y0 <= first.y0 + height * 2.7);
+    const name = names.map(word => characterName(word.text)).find(Boolean);
+    return { ...identity, name };
+  }
+  return {};
+}
+
+function mapNames(text) {
+  return [...new Set(text.split('\n')
+    .map(line => line.trim().replace(/^[^\p{L}\p{N}]+|[\s|_]+$/gu, ''))
+    .filter(line => (line.match(/\p{L}/gu) || []).length >= 4 && !/^(?:WORLD|MINI\s*MAP|QUEST HELPER)$/i.test(line)))]
+    .slice(0, 2);
+}
+
+async function readMapLabel(worker, source, box, cancelled) {
+  if (!box || box.x1 - box.x0 < 16 || box.y1 - box.y0 < 8 || cancelled()) return undefined;
+  const shades = [];
+  for (let y = Math.ceil(box.y0); y < box.y1; y += 3) {
+    for (let x = Math.ceil((box.x0 + box.x1) * .5); x < box.x1; x += 5) {
       const i = (y * source.width + x) * 4;
-      if (Math.min(source.data[i], source.data[i + 1], source.data[i + 2]) > 208) pale += 1;
+      shades.push(Math.min(source.data[i], source.data[i + 1], source.data[i + 2]));
+    }
+  }
+  shades.sort((a, b) => a - b);
+  const blackPoint = shades[Math.floor(shades.length / 2)] ?? 0;
+  await worker.setParameters({ tessedit_pageseg_mode: '6', tessedit_char_whitelist: '' });
+  let singleLine;
+  for (const options of [{ invert: true, whiteText: true, blackPoint }, { invert: true, whiteText: true }, { binary: true, height: 112 }]) {
+    if (cancelled()) return undefined;
+    const { data } = await worker.recognize(panelImage(source, box, options));
+    const names = mapNames(data.text);
+    if (names.length === 2) return names.join(' · ').slice(0, 100);
+    singleLine ??= names[0];
+  }
+  return singleLine?.slice(0, 100);
+}
+
+function minimapTextBand(source, box, unit) {
+  // Check that the minimap's location panel is visible below the title.
+  let first, last;
+  for (let y = Math.ceil(box.y0); y < box.y1; y += 1) {
+    let blue = 0, total = 0;
+    for (let x = Math.ceil((box.x0 + box.x1) * .5); x < Math.floor(box.x1 - unit); x += 3) {
+      const i = (y * source.width + x) * 4;
+      const r = source.data[i], g = source.data[i + 1], b = source.data[i + 2];
+      if (g > r + 8 && b > r + 15 && g >= 82) blue += 1;
       total += 1;
     }
-    if (!total || pale < total * .65) continue;
-    const previous = bands.at(-1);
-    if (previous && previous.y1 === y) previous.y1 = y + 1;
-    else bands.push({ y0: y, y1: y + 1 });
-  }
-  let bottom;
-  for (const band of bands.filter(box => box.y1 - box.y0 >= Math.max(5, gap * .065) && box.y1 - box.y0 <= gap * .27).slice(0, 3)) {
-    if (cancelled()) return undefined;
-    await worker.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: '' });
-    const { data } = await worker.recognize(panelImage(source, { ...band, x0: 0, x1: Math.min(source.width, gap * .76) }));
-    if (/^MINI\s*[MN]AP\b/i.test(data.text.trim())) {
-      bottom = band.y1;
-      break;
+    if (total && blue >= total * .55) {
+      first ??= y;
+      last = y + 1;
     }
+    if (last !== undefined && y - last > unit * .3) break;
   }
-  if (bottom === undefined || cancelled()) return undefined;
-  const box = { x0: gap * .37, x1: Math.min(source.width, gap * 1.96),
-    y0: bottom + gap * .025, y1: Math.min(source.height, bottom + gap * .395) };
+  if (first === undefined || first - box.y0 > unit * .85 || last - first < unit * 1.05) return null;
+  return { ...box, y0: first, y1: last };
+}
 
-  // An open minimap displays the location on a light blue panel below its title.
-  let blue = 0, sampled = 0;
-  for (let row = Math.ceil(box.y0); row < box.y1; row += 2) {
-    for (let column = Math.ceil(box.x0); column < box.x1; column += 4) {
-      const offset = (row * source.width + column) * 4;
-      const red = source.data[offset], green = source.data[offset + 1], blueChannel = source.data[offset + 2];
-      if (green > red + 12 && blueChannel > red + 24 && green > 115) blue += 1;
-      sampled += 1;
-    }
+const MINIMAP_TITLE = /^M[I1L]N[I1L]\s*[MN][A4][PF]\b/i;
+
+async function readMapNearTitle(worker, source, cancelled) {
+  if (cancelled()) return undefined;
+  const box = { x0: 0, y0: 0, x1: source.width * .48, y1: source.height * .25 };
+  const scale = Math.min(2.5, 1400 / box.x1);
+  const pixels = resizePixels(source, box, Math.round(box.x1 * scale), Math.round(box.y1 * scale));
+  await worker.setParameters({ tessedit_pageseg_mode: '11', tessedit_char_whitelist: '' });
+  const { data } = await worker.recognize(pixelCanvas(pixels), {}, { text: true, blocks: true });
+  const lines = (data.blocks || []).flatMap(block => (block.paragraphs || []).flatMap(paragraph => paragraph.lines || []));
+  const title = lines.find(line => line.bbox && MINIMAP_TITLE
+    .test((line.words || []).map(word => word.text).join(' ')));
+  if (!title || cancelled()) return undefined;
+  const xScale = box.x1 / pixels.width, yScale = box.y1 / pixels.height;
+  const label = { x0: title.bbox.x0 * xScale, x1: title.bbox.x1 * xScale,
+    y0: title.bbox.y0 * yScale, y1: title.bbox.y1 * yScale };
+  const unit = Math.max(label.y1 - label.y0, (label.x1 - label.x0) / 8);
+  const band = minimapTextBand(source, {
+    x0: label.x0 + unit * 4.7, x1: Math.min(source.width, label.x0 + unit * 34),
+    y0: label.y1 + unit * .75, y1: Math.min(source.height, label.y1 + unit * 7.9)
+  }, unit);
+  return readMapLabel(worker, source, band, cancelled);
+}
+
+async function readMinimap(worker, source, cancelled) {
+  if (cancelled()) return undefined;
+  for (const header of minimapHeaderRegions(source)) {
+    if (cancelled()) return undefined;
+    const width = header.x1 - header.x0, height = header.y1 - header.y0;
+    const title = { ...header, x1: header.x0 + Math.min(width * .6, height * 9) };
+    await worker.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: '' });
+    const { data } = await worker.recognize(panelImage(source, title));
+    if (!MINIMAP_TITLE.test(data.text.trim())) continue;
+
+    const x0 = header.x0 + Math.max(height * 2.22, width * .14);
+    const x1 = header.x1 - height * .35;
+    const y0 = header.y1 + height * .14;
+    const y1 = Math.min(source.height, header.y1 + height * 3.65);
+    const band = minimapTextBand(source, { x0, x1, y0, y1 }, height);
+    const map = await readMapLabel(worker, source, band, cancelled);
+    if (map) return map;
   }
-  if (!sampled || blue / sampled < .40) return undefined;
-  await worker.setParameters({ tessedit_pageseg_mode: '6', tessedit_char_whitelist: '' });
-  const { data: location } = await worker.recognize(panelImage(source, box, { invert: true, whiteText: true }));
-  const names = location.text.split('\n').map(line => line.trim().replace(/^[^\p{L}\p{N}]+|[\s|_]+$/gu, ''))
-    .filter(line => /\p{L}{2}/u.test(line) && !/^(?:WORLD|MINI MAP|MINIMAP)$/i.test(line));
-  return [...new Set(names)].slice(0, 2).join(' · ').slice(0, 100) || undefined;
+  return readMapNearTitle(worker, source, cancelled);
 }
 
 function levelBadges(hud, expBox, search) {
@@ -364,12 +463,11 @@ async function readCenteredHud(worker, source, cancelled, markedBox) {
   const regions = hudGaugeRegions(source);
   const level = regions ? await readBadgeLevel(worker, source, regions.exp, cancelled, regions.level)
     : markedBox ? await readBottomLevel(worker, source, markedBox, cancelled) : undefined;
-  const reference = { level, fillPercent: regions?.fillPercent, identity: regions?.identity, gap: regions?.gap };
+  const reference = { level, fillPercent: regions?.fillPercent, identity: regions?.identity };
   const automatic = regions ? await readHudRegion(worker, source, regions.exp, cancelled, reference) : {};
   if (level === undefined && automatic.exp === undefined) {
     // A decoration can resemble the resource bars before a HUD value confirms the region.
     delete reference.identity;
-    delete reference.gap;
     delete reference.fillPercent;
   }
   if (markedBox) {
@@ -449,8 +547,7 @@ async function readHudProgress(worker, source, cancelled, reference, highContras
       const xScale = hudBox.x1 / hud.width;
       const yScale = (hudBox.y1 - hudBox.y0) / hud.height;
       const hpX = (expBox.x0 - gaugeWidth * 2) * xScale;
-      values.gap = gaugeWidth * xScale;
-      values.identity = hudIdentityBox(source.height, hpX, values.gap,
+      values.identity = hudIdentityBox(source.height, hpX, gaugeWidth * xScale,
         hudBox.y0 + (expBox.y0 + gaugeWidth * .14) * yScale);
     }
   }
@@ -515,20 +612,20 @@ function isMarkedWalletVisible(source, box) {
   return sampled > 0 && pale / sampled >= .65 && blue / sampled >= .25;
 }
 
-export async function recognizeSessionFrame(worker, source, cancelled, review = false, searchInventory = true, zones = {}, onPartial) {
+export async function recognizeSessionFrame(worker, source, cancelled, readDetails = false, searchInventory = true, zones = {}, onPartial) {
   let hud = {};
   try {
     hud = await readCenteredHud(worker, source, cancelled, zones.exp);
     if (!cancelled() && hud.exp === undefined) {
       hud = await readBottomExp(worker, source, cancelled, hud);
     }
-    if (!cancelled() && (hud.level === undefined || hud.exp === undefined || review && !hud.identity)) {
+    if (!cancelled() && (hud.level === undefined || hud.exp === undefined || readDetails && !hud.identity)) {
       const fallback = await readHudProgress(worker, source, cancelled, hud);
       const level = hud.level ?? fallback.level;
       const expPercent = hud.expPercent ?? fallback.expPercent;
       const keepAmount = hud.exp !== undefined && hudExperienceFits(level, hud.exp, expPercent, hud.fillPercent);
       hud = { ...hud, level, expPercent, exp: keepAmount ? hud.exp : fallback.exp,
-        identity: hud.identity ?? fallback.identity, gap: hud.gap ?? fallback.gap };
+        identity: hud.identity ?? fallback.identity };
     }
     if (!cancelled() && hud.exp === undefined) {
       const fallback = await readHudProgress(worker, source, cancelled, hud, true);
@@ -540,7 +637,7 @@ export async function recognizeSessionFrame(worker, source, cancelled, review = 
   if (cancelled()) return null;
   const progress = { exp: hud.exp, expSource: hud.exp !== undefined ? 'hud' : null, expMarked: hud.marked };
   if (progress.expSource) onPartial?.({ ...progress, level: hud.level, inventory: 'pending' });
-  const needStats = review || hud.level === undefined;
+  const needStats = readDetails || hud.level === undefined;
   const scale = Math.min(2, 1920 / source.width, 1920 / source.height);
   const analysis = resizePixels(source, { x0: 0, y0: 0, x1: source.width, y1: source.height }, Math.round(source.width * scale), Math.round(source.height * scale));
   const regions = detectPanelRegions(analysis, !needStats, { smallCoins: true });
@@ -555,6 +652,26 @@ export async function recognizeSessionFrame(worker, source, cancelled, review = 
     return { ...progress, name: characterName(stats.name) ?? hudIdentity.name, level: hud.level ?? stats.level,
       job: parsedJob, specialization: job.specialization || (hudIdentity.job === parsedJob ? hudIdentity.specialization : undefined) || undefined,
       map, mesos: stats.mesos, inventory };
+  }
+  if (readDetails && !cancelled()) {
+    try {
+      map = await readMinimap(worker, source, cancelled);
+    } catch {
+      // The map is optional.
+    }
+    try {
+      hudIdentity = await readHudIdentity(worker, source, hud.identity, cancelled);
+      if (!hudIdentity.name || !hudIdentity.job) {
+        const fallback = await readHudIdentityFromLabels(worker, source, cancelled);
+        if (fallback.job && (!hudIdentity.job || fallback.job === hudIdentity.job)) {
+          hudIdentity = { job: fallback.job, specialization: hudIdentity.specialization || fallback.specialization,
+            name: hudIdentity.name || fallback.name };
+        }
+      }
+    } catch {
+      // The character panel can still supply the identity fields.
+    }
+    if (!cancelled() && (map || hudIdentity.name || hudIdentity.job)) onPartial?.({ ...values(), inventory: 'pending' });
   }
   if (zones.mesos && isMarkedWalletVisible(source, zones.mesos) && !cancelled()) {
     inventory = 'unreadable';
@@ -571,7 +688,7 @@ export async function recognizeSessionFrame(worker, source, cancelled, review = 
   for (const region of regions) {
     if (cancelled()) return null;
     const label = region.label;
-    if (!['LEVEL', 'MESOS'].includes(label) && !(review && ['NAME', 'JOB'].includes(label))) continue;
+    if (!['LEVEL', 'MESOS'].includes(label) && !(readDetails && ['NAME', 'JOB'].includes(label))) continue;
     const box = originalBox(source, analysis, region);
     try {
       if (label === 'MESOS') {
@@ -617,22 +734,10 @@ export async function recognizeSessionFrame(worker, source, cancelled, review = 
       // A label or footer search remains available when the icon is unclear.
     }
   }
-  if (review && !cancelled()) {
-    try {
-      hudIdentity = await readHudIdentity(worker, source, hud.identity, cancelled);
-    } catch {
-      // The character panel can still supply the identity fields.
-    }
-    try {
-      map = await readMinimap(worker, source, hud.gap ?? Math.min(source.width * .08, source.height * .17), cancelled);
-    } catch {
-      // The map is optional.
-    }
-    if (!cancelled()) {
-      const partial = values();
-      if ([partial.exp, partial.level, partial.mesos, partial.name, partial.job, partial.map].some(value => value !== undefined)) {
-        onPartial?.({ ...partial, inventory: inventory === 'read' ? 'read' : 'pending' });
-      }
+  if (readDetails && !cancelled()) {
+    const partial = values();
+    if ([partial.exp, partial.level, partial.mesos, partial.name, partial.job, partial.map].some(value => value !== undefined)) {
+      onPartial?.({ ...partial, inventory: inventory === 'read' ? 'read' : 'pending' });
     }
   }
   if (inventory !== 'read' && searchInventory && !cancelled()) {

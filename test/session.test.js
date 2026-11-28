@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSession, activeMilliseconds, pauseSession, resumeSession, stopSession, finishSession, recordLiveProgress, freshFinishReading } from '../dist/session.js';
+import { createSession, activeMilliseconds, pauseSession, resumeSession, stopSession, finishSession, recordLiveProgress, freshFinishReading, fillSessionDetails } from '../dist/session.js';
 
 const initial = { character: 'Mapler', map: 'Mapa de prueba', level: 30, exp: 200, mesos: 1000 };
 const final = { level: 30, exp: 800, mesos: 2500 };
@@ -99,6 +99,18 @@ test('guarda job y especialización registrados aunque el mapa quede vacío', ()
   assert.equal(session.specialization, 'Cleric');
   assert.equal(session.map, '');
   assert.throws(() => createSession({ ...initial, job: 'Thief', specialization: 'Cleric' }, 1000, 'invalid'));
+});
+
+test('completa datos opcionales durante la sesión y conserva los datos ya registrados', () => {
+  const running = createSession({ ...initial, character: '', map: '' }, 1000, 'capture');
+  const details = { name: 'NinaInverse', job: 'Magician', specialization: 'Wizard (Fire/Poison)', map: 'Kerning City Subway' };
+  const enriched = fillSessionDetails(running, details);
+  assert.equal(enriched.character, details.name);
+  assert.equal(enriched.map, details.map);
+  assert.equal(enriched.specialization, details.specialization);
+  assert.equal(fillSessionDetails(enriched, { ...details, name: 'OtroPersonaje', map: 'Henesys' }), enriched);
+  assert.equal(fillSessionDetails(enriched, { ...details, map: 'Henesys' }), enriched);
+  assert.equal(enriched.startedAt, running.startedAt);
 });
 
 test('rechaza entradas incompletas, duraciones nulas y transiciones repetidas', () => {

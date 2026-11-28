@@ -78,6 +78,8 @@ En los niveles 1 a 49, la captura puede contrastar la EXP leída con el porcenta
 
 **Diagnóstico de captura** muestra por separado si la ventana entrega imagen, si se leyó la EXP de la barra inferior, y si falta el inventario o su importe no se pudo leer. **Leer ahora** vuelve a comprobar las zonas durante una sesión en curso. **Guardar fotograma** descarga como PNG la imagen exacta analizada más recientemente para poder revisarla. Si la detección falla con tu escala de interfaz, **Marcar zonas** permite señalar el número de EXP o la casilla de saldo en el fotograma. El navegador guarda las zonas por resolución de captura y **Restaurar automática** elimina el ajuste seleccionado.
 
+El diagnóstico también muestra el personaje y el mapa reconocidos. Durante una sesión, abre el minimapa y pulsa **Leer ahora** para completar los datos del personaje y la ubicación que sigan vacíos.
+
 Al pulsar **Finalizar** se congela el cronómetro. Si la última captura completa de nivel, EXP y saldo es de hace dos segundos o menos, se usan esos datos. En los demás casos se toma otra lectura con el reloj detenido. Para completar el saldo pendiente, abre el inventario y pulsa **Leer valores**, o escribe los mesos finales. Pulsa **Calcular y guardar** para registrar la sesión. Puedes detener la captura desde la app o el navegador. La autorización de captura se vuelve a pedir al recargar. El OCR se ejecuta en el navegador y el historial guarda los valores confirmados. Las fotos de sesión también rellenan los campos detectados y permiten corregirlos antes de guardar.
 
 ## Cálculos

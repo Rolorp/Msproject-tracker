@@ -1,10 +1,10 @@
-import { createSession, activeMilliseconds, pauseSession, resumeSession, stopSession, finishSession } from './session.js?v=0.8.0';
-import { saveProfile } from './profile.js?v=0.8.0';
-import { emptyState, restoreState } from './state.js?v=0.8.0';
-import { setupImageImport } from './ocr.js?v=0.8.0';
-import { setupScreenCapture } from './screen-capture.js?v=0.8.0';
-import { ATTRIBUTES, CHARACTER_FIELDS, COMBAT_FIELDS, PROGRESS_FIELDS } from './character-fields.js?v=0.8.0';
-import { JOBS, profileClass, classLabel, validClass } from './jobs.js?v=0.8.0';
+import { createSession, activeMilliseconds, pauseSession, resumeSession, stopSession, finishSession, fillSessionDetails } from './session.js?v=0.8.1';
+import { saveProfile } from './profile.js?v=0.8.1';
+import { emptyState, restoreState } from './state.js?v=0.8.1';
+import { setupImageImport } from './ocr.js?v=0.8.1';
+import { setupScreenCapture } from './screen-capture.js?v=0.8.1';
+import { ATTRIBUTES, CHARACTER_FIELDS, COMBAT_FIELDS, PROGRESS_FIELDS } from './character-fields.js?v=0.8.1';
+import { JOBS, profileClass, classLabel, validClass } from './jobs.js?v=0.8.1';
 
 const STORAGE_KEY = 'msproject-tracker.v1';
 const $ = id => document.getElementById(id);
@@ -54,7 +54,9 @@ async function updateState(change) {
       render();
       throw new Error('La sesión cambió en otra pestaña. Revisa los datos antes de continuar.');
     }
-    const next = { ...change(state), revision: state.revision + 1 };
+    const changed = change(state);
+    if (changed === state) return true;
+    const next = { ...changed, revision: state.revision + 1 };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
     if (next.history[0]?.id !== state.history[0]?.id) selectedResultId = null;
     state = next;
@@ -253,17 +255,20 @@ function setCaptureField(control, value) {
 
 function applyScreenValues(values) {
   const session = state.current;
-  if (session && session.status !== 'finishing') return 'Los valores se pueden aplicar antes de iniciar o al finalizar.';
   const form = $(session ? 'finish-form' : 'start-form');
   const expectedName = session?.character || (form.elements.character?.readOnly ? form.elements.character.value : '');
   const normalized = name => name.toLowerCase().replace(/[il1]/g, 'i');
   if (expectedName && values.name && normalized(values.name) !== normalized(expectedName)) {
     return 'El personaje leído es distinto del que figura en la sesión. Revisa la ventana compartida.';
   }
-  if (values.level !== undefined && (form.elements.level.readOnly && Number(form.elements.level.value) !== values.level ||
-      session && values.level < session.initialLevel)) {
-    return 'El nivel leído no coincide con el perfil o con la sesión. Revisa el nivel antes de aplicar.';
+  if (session && fillSessionDetails(session, values) !== session) {
+    updateState(current => {
+      if (current.current?.id !== session.id) return current;
+      const enriched = fillSessionDetails(current.current, values);
+      return enriched !== current.current ? { ...current, current: enriched } : current;
+    });
   }
+  if (session && session.status !== 'finishing') return '';
   if (!session) {
     setCaptureField(form.elements.character, values.name);
     setCaptureField(form.elements.map, values.map);
@@ -271,6 +276,10 @@ function applyScreenValues(values) {
       setCaptureField(form.elements.job, values.job);
       if (form.elements.job.value === values.job) setCaptureField(form.elements.specialization, values.specialization);
     }
+  }
+  if (values.level !== undefined && (form.elements.level.readOnly && Number(form.elements.level.value) !== values.level ||
+      session && values.level < session.initialLevel)) {
+    return 'El nivel leído no coincide con el perfil o con la sesión. Revisa el nivel antes de aplicar EXP y mesos.';
   }
   for (const key of ['level', 'exp', 'mesos']) {
     setCaptureField(form.elements[key], values[key]);
