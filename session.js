@@ -1,4 +1,4 @@
-import { profileClass, validClass } from './jobs.js?v=0.8.1';
+import { profileClass, validClass } from './jobs.js?v=0.8.2';
 
 export function integer(value, label, minimum = 0) {
   if (String(value).trim() === '') throw new Error(`Completa ${label}.`);

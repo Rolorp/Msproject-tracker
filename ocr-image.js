@@ -1,8 +1,8 @@
-import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryLabelRegions, inventoryFooterRegions, hudGaugeRegions, hudIdentityBox, minimapHeaderRegions } from './ocr-panels.js?v=0.8.1';
-import { extractValues, layoutText, OCR_FIELDS, parseHudExp, parseJoinedHudExp } from './ocr-parser.js?v=0.8.1';
-import { extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, hudExperienceFits, mergeReadings } from './ocr-evidence.js?v=0.8.1';
-import { balanceDigits, resizePixels, panelPixels, trimBalanceBorders } from './ocr-pixels.js?v=0.8.1';
-import { parseOcrClass } from './jobs.js?v=0.8.1';
+import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryLabelRegions, inventoryFooterRegions, hudGaugeRegions, hudIdentityBox, minimapHeaderRegions } from './ocr-panels.js?v=0.8.2';
+import { extractValues, layoutText, OCR_FIELDS, parseHudExp, parseJoinedHudExp } from './ocr-parser.js?v=0.8.2';
+import { extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, hudExperienceFits, mergeReadings } from './ocr-evidence.js?v=0.8.2';
+import { balanceDigits, resizePixels, panelPixels, trimBalanceBorders } from './ocr-pixels.js?v=0.8.2';
+import { parseOcrClass } from './jobs.js?v=0.8.2';
 
 function imagePixels(image) {
   const canvas = document.createElement('canvas');
@@ -227,7 +227,11 @@ async function readHudIdentityFromLabels(worker, source, cancelled) {
 
 function mapNames(text) {
   return [...new Set(text.split('\n')
-    .map(line => line.trim().replace(/^[^\p{L}\p{N}]+|[\s|_]+$/gu, ''))
+    .map(line => line.trim()
+      .replace(/^[^\p{L}\p{N}]+/u, '')
+      // The edge of the minimap icon can appear as a short token such as "P) |".
+      .replace(/^(?:[\p{L}\p{N}]{1,3}[)\]}]\s*[|¦]+\s*)+/u, '')
+      .replace(/[\s|_]+$/u, ''))
     .filter(line => (line.match(/\p{L}/gu) || []).length >= 4 && !/^(?:WORLD|MINI\s*MAP|QUEST HELPER)$/i.test(line)))]
     .slice(0, 2);
 }
