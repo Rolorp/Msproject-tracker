@@ -1,8 +1,8 @@
-import { recognizeSessionFrame } from './ocr-image.js?v=0.8.6';
-import { loadMapCatalog } from './map-catalog.js?v=0.8.6';
-import { createOcrWorker } from './ocr-worker.js?v=0.8.6';
-import { freshFinishReading, recordLiveProgress } from './session.js?v=0.8.6';
-import { setupCaptureZones } from './screen-zones.js?v=0.8.6';
+import { recognizeSessionFrame } from './ocr-image.js?v=0.8.7';
+import { loadMapCatalog } from './map-catalog.js?v=0.8.7';
+import { createOcrWorker } from './ocr-worker.js?v=0.8.7';
+import { freshFinishReading, recordLiveProgress } from './session.js?v=0.8.7';
+import { setupCaptureZones } from './screen-zones.js?v=0.8.7';
 
 const INTERVAL = 3500;
 const STALE_AFTER = 15000;
