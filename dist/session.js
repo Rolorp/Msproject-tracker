@@ -1,4 +1,7 @@
-import { profileClass, validClass } from './jobs.js?v=0.8.5';
+import { profileClass, validClass } from './jobs.js?v=0.8.6';
+import { experienceToNext, knownExperienceBetween } from './experience.js?v=0.8.6';
+
+export const MAX_LEVELS_PER_SESSION = 200;
 
 export function integer(value, label, minimum = 0) {
   if (String(value).trim() === '') throw new Error(`Completa ${label}.`);
@@ -84,8 +87,10 @@ export function recordLiveProgress(previous, values, session, capturedAt) {
   if (level !== null && level < lastLevel) return next;
   if (level > lastLevel && level !== previous.pendingLevel) return { ...next, pendingLevel: level };
   next.level = level ?? lastLevel;
-  next.exp = { value: exp, level, capturedAt, rate: level === session.initialLevel && hours > 0
-    ? (exp - session.initialExp) / hours : null };
+  const crossed = level === null ? undefined : knownExperienceBetween(session.initialLevel, level);
+  const validInitialExp = !crossed || session.initialExp < experienceToNext(session.initialLevel);
+  next.exp = { value: exp, level, capturedAt, rate: crossed !== undefined && validInitialExp && hours > 0
+    ? (exp - session.initialExp + crossed) / hours : null };
   return next;
 }
 
@@ -120,11 +125,19 @@ export function finishSession(session, data) {
   const externalDeposits = integer(data.deposits || 0, 'los depósitos externos');
   const externalWithdrawals = integer(data.withdrawals || 0, 'los retiros externos');
   const inventoryCost = integer(data.inventoryCost || 0, 'el coste de consumibles del inventario');
-  const expRequirements = data.expRequirements || [];
-  if (expRequirements.length !== finalLevel - session.initialLevel) {
+  const levelsGained = finalLevel - session.initialLevel;
+  if (levelsGained > MAX_LEVELS_PER_SESSION) {
+    throw new Error(`Puedes registrar hasta ${MAX_LEVELS_PER_SESSION} subidas de nivel por sesión.`);
+  }
+  const supplied = data.expRequirements;
+  if (supplied && supplied.length !== levelsGained) {
     throw new Error('Completa la EXP requerida para cada nivel que superaste.');
   }
-  const requirements = expRequirements.map(value => integer(value, 'la EXP requerida por nivel', 1));
+  const requirements = Array.from({ length: levelsGained }, (_, offset) => {
+    const level = session.initialLevel + offset;
+    const value = supplied?.[offset] ?? experienceToNext(level) ?? data[`requirement-${level}`] ?? '';
+    return integer(value, `la EXP requerida para pasar del nivel ${level} al ${level + 1}`, 1);
+  });
   if (requirements.length && session.initialExp >= requirements[0]) {
     throw new Error('La EXP inicial debe ser menor que la requerida para superar ese nivel.');
   }

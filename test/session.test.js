@@ -40,7 +40,7 @@ test('la lectura en vivo conserva el último saldo y usa el tiempo activo de cad
   assert.equal(recordLiveProgress(withoutInventory, { mesos: 0 }, resumed, 241_000).mesos.value, 0);
 });
 
-test('confirma un nivel nuevo antes de usarlo y deja la tasa pendiente al cruzar niveles', () => {
+test('confirma un nivel nuevo antes de actualizar la tasa con la tabla local', () => {
   const session = start();
   const first = recordLiveProgress({}, { level: 30, exp: 400 }, session, 61_000);
   const pending = recordLiveProgress(first, { level: 31, exp: 20 }, session, 71_000);
@@ -48,9 +48,33 @@ test('confirma un nivel nuevo antes de usarlo y deja la tasa pendiente al cruzar
   assert.equal(pending.pendingLevel, 31);
   const accepted = recordLiveProgress(pending, { level: 31, exp: 23 }, session, 81_000);
   assert.equal(accepted.exp.level, 31);
-  assert.equal(accepted.exp.rate, null);
+  assert.equal(accepted.exp.rate, (95_700 - 200 + 23) / (80_000 / 3_600_000));
   const staleLevel = recordLiveProgress(accepted, { level: 30, exp: 400 }, session, 85_000);
   assert.equal(staleLevel.exp, accepted.exp);
+});
+
+test('calcula la EXP en vivo y al guardar varios niveles sin requisitos manuales', () => {
+  const session = createSession({ ...initial, level: 46, exp: 111_402 }, 1000, 'multi-level');
+  const ending = { ...final, level: 48, exp: 10_000 };
+  const pending = recordLiveProgress({}, ending, session, 3_596_000);
+  const live = recordLiveProgress(pending, ending, session, 3_601_000);
+  const result = finishSession(stopSession(session, 3_601_000), ending);
+  assert.deepEqual(result.expRequirements, [510_420, 555_680]);
+  assert.equal(result.expGained, 964_698);
+  assert.equal(result.expPerHour, 964_698);
+  assert.equal(live.exp.rate, result.expPerHour);
+});
+
+test('registra la llegada al nivel 100 y solo pide requisitos fuera de la tabla', () => {
+  const session = createSession({ ...initial, level: 99, exp: 9_482_161_500 }, 1000, 'level-cap');
+  const stopped = stopSession(session, 3_601_000);
+  assert.equal(finishSession(stopped, { ...final, level: 100, exp: 0 }).expGained, 48);
+  assert.throws(() => finishSession(stopped, { ...final, level: 101 }), /nivel 100 al 101/);
+  const result = finishSession(stopped, { ...final, level: 101, 'requirement-100': '2000' });
+  assert.deepEqual(result.expRequirements, [9_482_161_548, 2000]);
+  assert.equal(result.expGained, 2848);
+  const first = recordLiveProgress({}, { level: 101, exp: 800 }, session, 3_596_000);
+  assert.equal(recordLiveProgress(first, { level: 101, exp: 825 }, session, 3_601_000).exp.rate, null);
 });
 
 test('una lectura de solo porcentaje conserva la EXP absoluta, su hora y su tasa', () => {

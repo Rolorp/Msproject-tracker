@@ -1,10 +1,11 @@
-import { createSession, activeMilliseconds, pauseSession, resumeSession, stopSession, finishSession, fillSessionDetails } from './session.js?v=0.8.5';
-import { saveProfile } from './profile.js?v=0.8.5';
-import { emptyState, restoreState } from './state.js?v=0.8.5';
-import { setupImageImport } from './ocr.js?v=0.8.5';
-import { setupScreenCapture } from './screen-capture.js?v=0.8.5';
-import { ATTRIBUTES, CHARACTER_FIELDS, COMBAT_FIELDS, PROGRESS_FIELDS } from './character-fields.js?v=0.8.5';
-import { JOBS, profileClass, classLabel, validClass } from './jobs.js?v=0.8.5';
+import { createSession, activeMilliseconds, pauseSession, resumeSession, stopSession, finishSession, fillSessionDetails, MAX_LEVELS_PER_SESSION } from './session.js?v=0.8.6';
+import { experienceToNext } from './experience.js?v=0.8.6';
+import { saveProfile } from './profile.js?v=0.8.6';
+import { emptyState, restoreState } from './state.js?v=0.8.6';
+import { setupImageImport } from './ocr.js?v=0.8.6';
+import { setupScreenCapture } from './screen-capture.js?v=0.8.6';
+import { ATTRIBUTES, CHARACTER_FIELDS, COMBAT_FIELDS, PROGRESS_FIELDS } from './character-fields.js?v=0.8.6';
+import { JOBS, profileClass, classLabel, validClass } from './jobs.js?v=0.8.6';
 
 const STORAGE_KEY = 'msproject-tracker.v1';
 const $ = id => document.getElementById(id);
@@ -218,15 +219,12 @@ function renderRequirements() {
   const session = state.current;
   if (!session || !Number.isInteger(finalLevel) || finalLevel <= session.initialLevel) return;
   // Bound accidental input without asserting a game level cap.
-  if (finalLevel - session.initialLevel > 200) {
-    message('Revisa el nivel final. Puedes registrar hasta 200 subidas de nivel por sesión.');
+  if (finalLevel - session.initialLevel > MAX_LEVELS_PER_SESSION) {
+    message(`Revisa el nivel final. Puedes registrar hasta ${MAX_LEVELS_PER_SESSION} subidas de nivel por sesión.`);
     return;
   }
-  const explanation = document.createElement('p');
-  explanation.className = 'form-hint';
-  explanation.textContent = 'Introduce la EXP total requerida para superar cada nivel. Estos valores se guardan como datos manuales de esta sesión.';
-  container.append(explanation);
   for (let level = session.initialLevel; level < finalLevel; level += 1) {
+    if (experienceToNext(level) !== undefined) continue;
     const label = document.createElement('label');
     label.textContent = `EXP para pasar del nivel ${level} al ${level + 1}`;
     const input = document.createElement('input');
@@ -449,7 +447,6 @@ $('finish-form').addEventListener('submit', async event => {
   event.preventDefault();
   showFormFeedback(event.target);
   const data = Object.fromEntries(new FormData(event.target));
-  data.expRequirements = [...$('level-requirements').querySelectorAll('input')].map(input => input.value);
   const saved = await updateState(current => {
     const completed = finishSession(current.current, data);
     return { ...current, current: null, history: [completed, ...current.history] };

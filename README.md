@@ -72,9 +72,9 @@ Si un recorte falla, la lectura continúa con las otras ventanas. Cuando quedan 
 
 En Chrome o Edge de escritorio, pulsa **Compartir ventana** y selecciona MapleStory. Con la barra inferior y el inventario visibles, se rellenan el nivel, la EXP y el saldo detectados. El lector también busca el nombre, job y especialización del personaje. Abre el minimapa superior izquierdo para añadir la ubicación si quieres registrarla. **Leer valores** actualiza los datos detectados. Si falta un dato requerido al pulsar **Iniciar sesión**, el formulario indica cuál puedes completar manualmente.
 
-Durante la sesión se lee el número de EXP de la barra inferior cada pocos segundos. Si una lectura queda pendiente, se conserva el último número de EXP confirmado y su hora de captura. El saldo se actualiza con el inventario visible. Cada tasa se calcula con el tiempo activo hasta su lectura. La tasa de mesos en vivo refleja el cambio de saldo. Puedes ajustar transferencias y consumibles al guardar. Si subes de nivel o la barra solo muestra el porcentaje, sigue disponible el registro de EXP y requisitos manuales al finalizar.
+Durante la sesión se lee el número de EXP de la barra inferior cada pocos segundos. Si una lectura queda pendiente, se conserva el último número de EXP confirmado y su hora de captura. Cuando dos lecturas confirman una subida de nivel, la tasa de EXP se actualiza con los requisitos de la tabla local. El saldo se actualiza con el inventario visible. Cada tasa se calcula con el tiempo activo hasta su lectura. La tasa de mesos en vivo refleja el cambio de saldo. Puedes ajustar transferencias y consumibles al guardar.
 
-En los niveles 1 a 49, la captura puede contrastar la EXP leída con el porcentaje visible y la EXP requerida del nivel. Si la cifra no cuadra, el lector vuelve a intentarlo con otros recortes. El importe que se aplica al formulario siempre proviene de los dígitos de la barra. [Tabla de EXP de Classic World](https://mapleclassic.wiki/wiki/Module:ExperienceCurve).
+En los niveles 1 a 99, la captura puede contrastar la EXP leída con el porcentaje visible y la EXP requerida del nivel. Si la cifra no cuadra, el lector vuelve a intentarlo con otros recortes. El importe que se aplica al formulario siempre proviene de los dígitos de la barra.
 
 **Diagnóstico de captura** muestra por separado si la ventana entrega imagen, si se leyó la EXP de la barra inferior, y si falta el inventario o su importe no se pudo leer. **Leer ahora** vuelve a comprobar las zonas durante una sesión en curso. **Guardar fotograma** descarga como PNG la imagen exacta analizada más recientemente para poder revisarla. Si la detección falla con tu escala de interfaz, **Marcar zonas** permite señalar el número de EXP o la casilla de saldo en el fotograma. El navegador guarda las zonas por resolución de captura y **Restaurar automática** elimina el ajuste seleccionado.
 
@@ -86,7 +86,9 @@ Al pulsar **Finalizar** se congela el cronómetro. Si la última captura complet
 
 ## Cálculos
 
-La EXP ganada es la diferencia entre la EXP final y la inicial, sumando la EXP requerida por cada nivel superado. Esta primera versión pide manualmente esos requisitos cuando subes de nivel. Cada resultado conserva los valores introducidos. Las pérdidas de EXP dentro del mismo nivel se reflejan como progreso neto negativo.
+La EXP ganada es la diferencia entre la EXP final y la inicial, sumando la EXP requerida por cada nivel superado. La tabla local cubre los requisitos para llegar al nivel 100. El formulario solo pide los requisitos que falten y cada sesión guardada conserva los importes que usó. Las pérdidas de EXP se reflejan en el progreso neto.
+
+La tabla se genera al abrir el tracker con la fórmula del cliente de Classic World del 17 de noviembre de 2026. Se verificaron las 99 transiciones contra la tabla publicada por msxp y el rango 1–49 ya se había contrastado con lecturas del juego. Revisa la curva cuando un parche cambie los requisitos o amplíe el nivel máximo. [Tabla de msxp](https://msxp.pages.dev/exp-table) · [Lecturas documentadas por MapleClassic Wiki](https://mapleclassic.wiki/wiki/EXP).
 
 Los mesos netos se calculan como saldo final menos saldo inicial, menos depósitos externos, más retiros externos, menos el coste de consumibles del inventario usados en la sesión. Las compras pagadas durante la sesión ya reducen el saldo, por lo que se contabilizan una sola vez. El resultado mide el cambio neto de saldo ajustado, con las ventas cobradas durante ese periodo. Los objetos pendientes de vender quedan fuera de ese cálculo.
 
@@ -101,7 +103,7 @@ Ejecuta `npm test` para verificar el cronómetro, los cálculos de EXP y mesos, 
 1. Tracker de sesiones y exportación CSV, implementados en v0.1.
 2. Perfiles manuales y copia del personaje al iniciar cada sesión, implementados en v0.2.
 3. Planificador de SP desde cero o desde un personaje existente. Primera rama con datos verificados por parche, SP invertidos conservados y rutas legales. Ampliación progresiva a las demás clases verificadas.
-4. Tabla de EXP de Classic World con fuente, parche y revisión documentados. Edición del historial, comparación por mapas y recuperación de copias exportadas.
+4. Tabla de EXP de Classic World con fuente, parche y revisión documentados, implementada en v0.8.6. Pendientes la edición del historial, la comparación por mapas y la recuperación de copias exportadas.
 5. Comparador de builds según objetivos elegidos, con alternativas, interacciones entre habilidades y cálculos reproducibles. Simulaciones de enemigos concretos cuando los modelos estén contrastados. Vinculación con sesiones observadas.
 6. Seguimiento de fuentes y cambios de parche para revisar perfiles, catálogos y resultados afectados. Catálogos comunitarios y mediciones identificados por procedencia y grado de verificación.
 7. Lectura de imágenes y revisión numérica, implementadas en v0.3. Pendientes la calibración con capturas reales y la sincronización entre dispositivos.
