@@ -1,8 +1,8 @@
-import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryLabelRegions, inventoryFooterRegions, hudGaugeRegions, hudIdentityBox, minimapHeaderRegions } from './ocr-panels.js?v=0.8.3';
-import { extractValues, layoutText, OCR_FIELDS, parseHudExp, parseJoinedHudExp } from './ocr-parser.js?v=0.8.3';
-import { extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, hudExperienceFits, mergeReadings } from './ocr-evidence.js?v=0.8.3';
-import { balanceDigits, resizePixels, panelPixels, trimBalanceBorders } from './ocr-pixels.js?v=0.8.3';
-import { parseOcrClass } from './jobs.js?v=0.8.3';
+import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryLabelRegions, inventoryFooterRegions, hudGaugeRegions, hudIdentityBox, minimapHeaderRegions } from './ocr-panels.js?v=0.8.4';
+import { extractValues, layoutText, OCR_FIELDS, parseHudExp, parseJoinedHudExp } from './ocr-parser.js?v=0.8.4';
+import { extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, hudExperienceFits, mergeReadings } from './ocr-evidence.js?v=0.8.4';
+import { balanceDigits, resizePixels, panelPixels, trimBalanceBorders } from './ocr-pixels.js?v=0.8.4';
+import { parseOcrClass } from './jobs.js?v=0.8.4';
 
 function imagePixels(image) {
   const canvas = document.createElement('canvas');
@@ -236,7 +236,7 @@ function mapNames(text) {
     .slice(0, 2);
 }
 
-async function readMapLabel(worker, source, box, cancelled) {
+async function readMapLabel(worker, source, box, cancelled, requireTwoLines = false) {
   if (!box || box.x1 - box.x0 < 16 || box.y1 - box.y0 < 8 || cancelled()) return undefined;
   const shades = [];
   for (let y = Math.ceil(box.y0); y < box.y1; y += 3) {
@@ -256,7 +256,7 @@ async function readMapLabel(worker, source, box, cancelled) {
     if (names.length === 2) return names.join(' · ').slice(0, 100);
     singleLine ??= names[0];
   }
-  return singleLine?.slice(0, 100);
+  return requireTwoLines ? undefined : singleLine?.slice(0, 100);
 }
 
 function minimapTextBand(source, box, unit) {
@@ -282,47 +282,100 @@ function minimapTextBand(source, box, unit) {
 
 const MINIMAP_TITLE = /^M[I1L]N[I1L]\s*[MN][A4][PF]\b/i;
 
-async function readMapNearTitle(worker, source, cancelled) {
-  if (cancelled()) return undefined;
-  const box = { x0: 0, y0: 0, x1: source.width * .48, y1: source.height * .25 };
-  const scale = Math.min(2.5, 1400 / box.x1);
-  const pixels = resizePixels(source, box, Math.round(box.x1 * scale), Math.round(box.y1 * scale));
+async function readMapNearTitle(worker, source, cancelled, candidate) {
+  if (cancelled()) return {};
+  const box = candidate
+    ? { x0: candidate.title.x0, y0: Math.max(0, candidate.title.y0 - 2), x1: candidate.band.x1, y1: candidate.band.y1 }
+    : { x0: 0, y0: 0, x1: source.width * .48, y1: source.height * .25 };
+  const width = box.x1 - box.x0, height = box.y1 - box.y0;
+  const scale = Math.min(2.5, 1400 / width);
+  const pixels = resizePixels(source, box, Math.round(width * scale), Math.round(height * scale));
   await worker.setParameters({ tessedit_pageseg_mode: '11', tessedit_char_whitelist: '' });
   const { data } = await worker.recognize(pixelCanvas(pixels), {}, { text: true, blocks: true });
   const lines = (data.blocks || []).flatMap(block => (block.paragraphs || []).flatMap(paragraph => paragraph.lines || []));
   const title = lines.find(line => line.bbox && MINIMAP_TITLE
     .test((line.words || []).map(word => word.text).join(' ')));
-  if (!title || cancelled()) return undefined;
-  const xScale = box.x1 / pixels.width, yScale = box.y1 / pixels.height;
-  const label = { x0: title.bbox.x0 * xScale, x1: title.bbox.x1 * xScale,
-    y0: title.bbox.y0 * yScale, y1: title.bbox.y1 * yScale };
+  if (!title || cancelled()) return {};
+  const xScale = width / pixels.width, yScale = height / pixels.height;
+  const label = { x0: box.x0 + title.bbox.x0 * xScale, x1: box.x0 + title.bbox.x1 * xScale,
+    y0: box.y0 + title.bbox.y0 * yScale, y1: box.y0 + title.bbox.y1 * yScale };
   const unit = Math.max(label.y1 - label.y0, (label.x1 - label.x0) / 8);
   const band = minimapTextBand(source, {
     x0: label.x0 + unit * 4.7, x1: Math.min(source.width, label.x0 + unit * 34),
     y0: label.y1 + unit * .75, y1: Math.min(source.height, label.y1 + unit * 7.9)
   }, unit);
-  return readMapLabel(worker, source, band, cancelled);
+  return band ? { map: await readMapLabel(worker, source, band, cancelled), mapVisible: true } : {};
 }
 
-async function readMinimap(worker, source, cancelled) {
-  if (cancelled()) return undefined;
-  for (const header of minimapHeaderRegions(source)) {
-    if (cancelled()) return undefined;
-    const width = header.x1 - header.x0, height = header.y1 - header.y0;
-    const title = { ...header, x1: header.x0 + Math.min(width * .6, height * 9) };
-    await worker.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: '' });
-    const { data } = await worker.recognize(panelImage(source, title));
-    if (!MINIMAP_TITLE.test(data.text.trim())) continue;
+function hasMinimapIcon(source, header, band) {
+  const left = header.x0 + 3;
+  const right = Math.min(band.x0, left + (band.y1 - band.y0) * .82);
+  let dark = 0, light = 0, total = 0;
+  for (let y = band.y0 + 2; y < band.y1 - 2; y += 2) {
+    for (let x = left; x < right; x += 2) {
+      const i = (y * source.width + x) * 4;
+      const shade = Math.min(source.data[i], source.data[i + 1], source.data[i + 2]);
+      if (shade <= 110) dark += 1;
+      if (shade >= 184) light += 1;
+      total += 1;
+    }
+  }
+  return total > 0 && dark / total >= .12 && light / total >= .07;
+}
 
+async function readMinimap(worker, source, cancelled, markedBox) {
+  if (cancelled()) return {};
+  const candidates = [];
+  for (const header of minimapHeaderRegions(source)) {
+    if (cancelled()) return {};
+    const width = header.x1 - header.x0, height = header.y1 - header.y0;
     const x0 = header.x0 + Math.max(height * 2.22, width * .14);
     const x1 = header.x1 - height * .35;
     const y0 = header.y1 + height * .14;
-    const y1 = Math.min(source.height, header.y1 + height * 3.65);
+    const y1 = Math.min(source.height, header.y1 + Math.max(height * 3.65, width * .21));
     const band = minimapTextBand(source, { x0, x1, y0, y1 }, height);
-    const map = await readMapLabel(worker, source, band, cancelled);
-    if (map) return map;
+    if (band) candidates.push({ title: { ...header, x1: header.x0 + Math.min(width * .6, height * 9) }, band,
+      icon: band.y1 - band.y0 >= width * .11 && hasMinimapIcon(source, header, band) });
   }
-  return readMapNearTitle(worker, source, cancelled);
+  candidates.sort((a, b) => Number(b.icon) - Number(a.icon));
+  let visualBand, mapVisible = false;
+  for (const { title, band, icon } of candidates.slice(0, 6)) {
+    if (cancelled()) return {};
+    let matched = false;
+    for (const [mode, options] of [['7', {}], ['13', { binary: true }]]) {
+      await worker.setParameters({ tessedit_pageseg_mode: mode, tessedit_char_whitelist: '' });
+      const { data } = await worker.recognize(panelImage(source, title, options));
+      if (MINIMAP_TITLE.test(data.text.trim())) {
+        matched = true;
+        break;
+      }
+      if (cancelled()) return {};
+    }
+    if (matched) {
+      mapVisible = true;
+      const map = await readMapLabel(worker, source, band, cancelled);
+      if (map) return { map, mapVisible };
+    } else if (!visualBand && icon) {
+      // The header can be blurred at small sizes. Check the colored panel
+      // and its icon before accepting two location lines without the title.
+      visualBand = band;
+    }
+  }
+  if (visualBand) {
+    mapVisible = true;
+    const map = await readMapLabel(worker, source, visualBand, cancelled, true);
+    if (map) return { map, mapVisible };
+  }
+  if (markedBox) {
+    const band = minimapTextBand(source, markedBox, (markedBox.y1 - markedBox.y0) * .3);
+    if (band) {
+      mapVisible = true;
+      const map = await readMapLabel(worker, source, band, cancelled);
+      if (map) return { map, mapVisible };
+    }
+  }
+  const fallback = await readMapNearTitle(worker, source, cancelled, candidates[0]);
+  return { ...fallback, mapVisible: mapVisible || fallback.mapVisible };
 }
 
 function levelBadges(hud, expBox, search) {
@@ -646,12 +699,13 @@ export async function recognizeSessionFrame(worker, source, cancelled, readDetai
   let hudIdentity = {};
   let job = {};
   let map;
+  let mapVisible;
   function values() {
     const stats = extractValues(lines.join('\n')).values;
     const parsedJob = job.job || hudIdentity.job || undefined;
     return { ...progress, name: characterName(stats.name) ?? hudIdentity.name, level: hud.level ?? stats.level,
       job: parsedJob, specialization: job.specialization || (hudIdentity.job === parsedJob ? hudIdentity.specialization : undefined) || undefined,
-      map, mesos: stats.mesos, inventory };
+      map, mapVisible, mesos: stats.mesos, inventory };
   }
   function publishPartial() {
     if (!onPartial || cancelled()) return;
@@ -735,7 +789,7 @@ export async function recognizeSessionFrame(worker, source, cancelled, readDetai
     }
     publishPartial();
     try {
-      map = await readMinimap(worker, source, cancelled);
+      ({ map, mapVisible } = await readMinimap(worker, source, cancelled, zones.map));
       if (map) publishPartial();
     } catch {
       // The map is optional.

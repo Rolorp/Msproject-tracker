@@ -1,11 +1,12 @@
-import { recognizeSessionFrame } from './ocr-image.js?v=0.8.3';
-import { createOcrWorker } from './ocr-worker.js?v=0.8.3';
-import { freshFinishReading, recordLiveProgress } from './session.js?v=0.8.3';
-import { setupCaptureZones } from './screen-zones.js?v=0.8.3';
+import { recognizeSessionFrame } from './ocr-image.js?v=0.8.4';
+import { createOcrWorker } from './ocr-worker.js?v=0.8.4';
+import { freshFinishReading, recordLiveProgress } from './session.js?v=0.8.4';
+import { setupCaptureZones } from './screen-zones.js?v=0.8.4';
 
 const INTERVAL = 3500;
 const STALE_AFTER = 15000;
 const INVENTORY_RETRY = 10000;
+const FRAME_RETRY_DELAY = 600;
 const OCR_IDLE_LIMIT = 20000;
 const OCR_FRAME_LIMIT = 40000;
 const FORMAT = new Intl.NumberFormat('es', { maximumFractionDigits: 2 });
@@ -31,6 +32,7 @@ export function setupScreenCapture(getSession, applyValues) {
   let latestReading = null;
   let notice = 'Selecciona la ventana de MapleStory. Abre el inventario al tomar los valores iniciales y finales.';
   const captureZones = setupCaptureZones(() => connection?.frame, () => {
+    if (connection) connection.detailsRead = false;
     takeReading(connection, getSession()?.status !== 'running', true);
   });
 
@@ -66,7 +68,8 @@ export function setupScreenCapture(getSession, applyValues) {
       ['capture-exp-state', (connection ? expText : 'Pendiente de captura') + (tracking && !detectedExp ? previous(live.exp) : ''), current && !!detectedExp],
       ['capture-mesos-state', (connection ? mesosText : 'Pendiente de captura') + (tracking && diagnosis?.inventory !== 'read' ? previous(live.mesos) : ''), current && diagnosis?.inventory === 'read'],
       ['capture-character-state', identity || (connection ? 'Pendiente · deja visible la barra inferior' : 'Pendiente de captura'), !!identity],
-      ['capture-map-state', details?.map || (connection ? 'Opcional · abre el minimapa y vuelve a leer' : 'Pendiente de captura'), !!details?.map]
+      ['capture-map-state', details?.map || (details?.mapVisible ? 'Minimapa detectado · nombre pendiente'
+        : connection ? 'Opcional · abre el minimapa y vuelve a leer' : 'Pendiente de captura'), !!details?.map]
     ]) {
       const field = $(id);
       if (field.textContent !== text) field.textContent = text;
@@ -135,7 +138,9 @@ export function setupScreenCapture(getSession, applyValues) {
     if (finishing && values.mesos === undefined) {
       messages.push('Para completar los mesos finales, abre el inventario y pulsa Leer valores, o escríbelos en el formulario.');
     }
-    if (!finishing && values.map === undefined) messages.push('Abre el minimapa para leer la ubicación si quieres registrarla.');
+    if (!finishing && values.map === undefined) messages.push(values.mapVisible
+      ? 'Si el nombre sigue pendiente, puedes marcar el texto en Marcar zonas.'
+      : 'Para leer la ubicación, abre el minimapa o marca su texto si ya está visible.');
     const populated = ['level', 'exp', 'mesos', 'name', 'job', 'map'].some(field => values[field] !== undefined);
     const interrupted = diagnosis?.timedOut ? 'Se agotó el tiempo de lectura. Los datos encontrados ya están en el formulario.'
       : diagnosis?.interrupted ? 'La lectura se interrumpió. Los datos encontrados ya están en el formulario.' : '';
@@ -166,7 +171,7 @@ export function setupScreenCapture(getSession, applyValues) {
     current.timer = setTimeout(() => takeReading(current), INTERVAL);
   }
 
-  async function takeReading(current, forReview = false, force = false) {
+  async function takeReading(current, forReview = false, force = false, previousReading = null) {
     if (!current?.ready || current !== connection) return;
     if (current.reading) {
       if (forReview) current.reviewQueued = true;
@@ -190,12 +195,14 @@ export function setupScreenCapture(getSession, applyValues) {
 
     current.reading = true;
     current.lastVideoTime = video.currentTime;
-    if (forReview) notice = phase === 'finishing' ? 'Leyendo valores finales con el cronómetro detenido…' : 'Leyendo los valores de la ventana…';
+    if (previousReading) notice = 'Reintentando los campos pendientes…';
+    else if (forReview) notice = phase === 'finishing' ? 'Leyendo valores finales con el cronómetro detenido…' : 'Leyendo los valores de la ventana…';
     else if (readDetails) notice = 'Leyendo el personaje y el mapa…';
     refresh();
     const capturedAt = Date.now();
     let timeout;
     let timedOut = false;
+    let retry;
     try {
       const canvas = document.createElement('canvas');
       const scale = Math.min(1, 3840 / Math.max(video.videoWidth, video.videoHeight));
@@ -229,7 +236,8 @@ export function setupScreenCapture(getSession, applyValues) {
         }
         current.worker = worker;
       }
-      const searchInventory = forReview || force || capturedAt - (current.lastInventorySearch ?? 0) >= INVENTORY_RETRY;
+      const searchInventory = previousReading ? previousReading.mesos === undefined
+        : forReview || force || capturedAt - (current.lastInventorySearch ?? 0) >= INVENTORY_RETRY;
       if (searchInventory) current.lastInventorySearch = capturedAt;
       const worker = current.worker;
       let partialReading;
@@ -278,6 +286,11 @@ export function setupScreenCapture(getSession, applyValues) {
         values = partialReading;
       }
       if (!currentPhase() || !values) return;
+      if (previousReading && (!values.name || !previousReading.name || values.name === previousReading.name)) {
+        values = { ...values, name: values.name ?? previousReading.name, job: values.job ?? previousReading.job,
+          specialization: values.specialization ?? (!values.job || values.job === previousReading.job ? previousReading.specialization : undefined),
+          map: values.map ?? previousReading.map, mapVisible: values.mapVisible || previousReading.mapVisible };
+      }
       diagnosis = { ...values, capturedAt, interrupted: expired, timedOut };
       if (readDetails) {
         current.detailsRead = !expired;
@@ -306,6 +319,9 @@ export function setupScreenCapture(getSession, applyValues) {
           ? 'Leyendo el progreso de la sesión.'
           : 'Número de EXP pendiente. Mantén visible la parte inferior del juego.';
       }
+      const balanceMissing = values.mesos === undefined && (forReview || force || searchInventory && values.inventory === 'unreadable');
+      const mapMissing = readDetails && values.map === undefined && values.mapVisible;
+      if (!previousReading && (balanceMissing || mapMissing)) retry = values;
     } catch {
       if (connection === current && current.worker) {
         current.worker.terminate();
@@ -325,11 +341,16 @@ export function setupScreenCapture(getSession, applyValues) {
       clearTimeout(timeout);
       current.reading = false;
       if (connection === current) {
-        refresh();
         if (current.reviewQueued) {
           current.reviewQueued = false;
           takeReading(current, true);
+        } else if (retry && currentPhase()) {
+          notice = 'Reintentando los campos pendientes…';
+          current.timer = setTimeout(() => {
+            if (currentPhase()) takeReading(current, forReview, true, retry);
+          }, FRAME_RETRY_DELAY);
         } else schedule(current);
+        refresh();
       }
     }
   }
