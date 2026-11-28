@@ -1,7 +1,7 @@
-import { recognizeSessionFrame } from './ocr-image.js?v=0.8.0';
-import { createOcrWorker } from './ocr-worker.js?v=0.8.0';
-import { freshFinishReading, recordLiveProgress } from './session.js?v=0.8.0';
-import { setupCaptureZones } from './screen-zones.js?v=0.8.0';
+import { recognizeSessionFrame } from './ocr-image.js?v=0.8.1';
+import { createOcrWorker } from './ocr-worker.js?v=0.8.1';
+import { freshFinishReading, recordLiveProgress } from './session.js?v=0.8.1';
+import { setupCaptureZones } from './screen-zones.js?v=0.8.1';
 
 const INTERVAL = 3500;
 const STALE_AFTER = 15000;
@@ -56,10 +56,14 @@ export function setupScreenCapture(getSession, applyValues) {
       : connection.frameState === 'waiting' ? 'Sin imagen nueva' : 'Esperando imagen';
     const current = !!connection && !!diagnosis && age(diagnosis) * 1000 <= STALE_AFTER;
     const previous = reading => reading ? ` · última lectura hace ${age(reading)} s` : '';
+    const details = connection?.details;
+    const identity = [details?.name, details?.job, details?.specialization].filter(Boolean).join(' · ');
     for (const [id, text, ready] of [
       ['capture-window-state', windowText, connection?.frameState === 'received'],
       ['capture-exp-state', (connection ? expText : 'Pendiente de captura') + (tracking && !detectedExp ? previous(live.exp) : ''), current && !!detectedExp],
-      ['capture-mesos-state', (connection ? mesosText : 'Pendiente de captura') + (tracking && diagnosis?.inventory !== 'read' ? previous(live.mesos) : ''), current && diagnosis?.inventory === 'read']
+      ['capture-mesos-state', (connection ? mesosText : 'Pendiente de captura') + (tracking && diagnosis?.inventory !== 'read' ? previous(live.mesos) : ''), current && diagnosis?.inventory === 'read'],
+      ['capture-character-state', identity || (connection ? 'Pendiente · deja visible la barra inferior' : 'Pendiente de captura'), !!identity],
+      ['capture-map-state', details?.map || (connection ? 'Opcional · abre el minimapa y vuelve a leer' : 'Pendiente de captura'), !!details?.map]
     ]) {
       const field = $(id);
       if (field.textContent !== text) field.textContent = text;
@@ -166,6 +170,7 @@ export function setupScreenCapture(getSession, applyValues) {
     clearTimeout(current.timer);
     const session = getSession();
     const phase = session?.status;
+    const readDetails = forReview || force || !current.detailsRead && (!session?.character || !session?.job || !session?.map);
     const currentPhase = () => connection === current && getSession()?.id === session?.id && getSession()?.status === phase;
     if (forReview ? ['running', 'paused'].includes(phase) : phase !== 'running') return;
     const { video, track } = current;
@@ -181,6 +186,7 @@ export function setupScreenCapture(getSession, applyValues) {
     current.reading = true;
     current.lastVideoTime = video.currentTime;
     if (forReview) notice = phase === 'finishing' ? 'Leyendo valores finales con el cronómetro detenido…' : 'Leyendo los valores de la ventana…';
+    else if (readDetails) notice = 'Leyendo el personaje y el mapa…';
     refresh();
     const capturedAt = Date.now();
     let timeout;
@@ -225,8 +231,14 @@ export function setupScreenCapture(getSession, applyValues) {
       let values;
       try {
         values = await Promise.race([
-          recognizeSessionFrame(worker, frame, () => expired || !currentPhase(), forReview, searchInventory,
-            captureZones.forFrame(frame, canvas.captureResolution), reading => { partialReading = reading; }),
+          recognizeSessionFrame(worker, frame, () => expired || !currentPhase(), readDetails, searchInventory,
+            captureZones.forFrame(frame, canvas.captureResolution), reading => {
+              partialReading = reading;
+              if (!currentPhase() || !readDetails || !(reading.name || reading.job || reading.map)) return;
+              current.details = reading;
+              if (forReview && !session) applyValues(reading);
+              refresh();
+            }),
           new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('Tiempo de lectura agotado')), 20000); })
         ]);
       } catch (error) {
@@ -241,10 +253,21 @@ export function setupScreenCapture(getSession, applyValues) {
       }
       if (!currentPhase() || !values) return;
       diagnosis = { ...values, capturedAt };
+      if (readDetails) {
+        current.detailsRead = true;
+        current.details = values;
+      }
       if (forReview) {
         if (values.name) current.characterName = values.name;
         applyReview(values, capturedAt);
       } else {
+        const conflict = readDetails ? applyValues(values) : '';
+        if (conflict) {
+          latestReading = null;
+          notice = conflict;
+          return;
+        }
+        if (values.name) current.characterName = values.name;
         const previousExp = live.exp;
         live = recordLiveProgress(live, values, session, capturedAt);
         latestReading = {

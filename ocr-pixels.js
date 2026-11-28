@@ -43,7 +43,7 @@ export function trimBalanceBorders(source, box) {
   return { ...box, y0: light[0].y, y1: light.at(-1).y + 1 };
 }
 
-export function panelPixels(source, box, { invert = false, binary = false, redText = false, whiteText = false, threshold = 150, height = 96 } = {}) {
+export function panelPixels(source, box, { invert = false, binary = false, redText = false, whiteText = false, threshold = 150, height = 96, blackPoint = 0 } = {}) {
   const margin = 8;
   const innerWidth = Math.max(1, Math.round((box.x1 - box.x0) * height / (box.y1 - box.y0)));
   const inner = resizePixels(source, box, innerWidth, height);
@@ -55,6 +55,7 @@ export function panelPixels(source, box, { invert = false, binary = false, redTe
     let gray = Math.round(red * .299 + green * .587 + blue * .114);
     if (whiteText) gray = Math.min(red, green, blue);
     if (redText) gray = Math.max(0, 255 - 4 * Math.max(0, red - green));
+    gray = Math.max(blackPoint, gray);
     inner.data[i] = gray;
     minimum = Math.min(minimum, gray); maximum = Math.max(maximum, gray);
   }

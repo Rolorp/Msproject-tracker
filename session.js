@@ -1,4 +1,4 @@
-import { profileClass, validClass } from './jobs.js?v=0.8.0';
+import { profileClass, validClass } from './jobs.js?v=0.8.1';
 
 export function integer(value, label, minimum = 0) {
   if (String(value).trim() === '') throw new Error(`Completa ${label}.`);
@@ -48,6 +48,20 @@ export function createSession(data, now, id, profile = null) {
     profileId: profile?.id ?? null,
     characterSnapshot
   };
+}
+
+export function fillSessionDetails(session, { name, job, specialization, map }) {
+  const normalize = value => value.toLowerCase().replace(/[il1]/g, 'i');
+  if (session.character && name && normalize(session.character) !== normalize(name)) return session;
+  const savedClass = session.characterSnapshot ? profileClass(session.characterSnapshot) : {};
+  const character = session.character || name || '';
+  const initialMap = session.map || map || '';
+  const resolvedJob = session.job || savedClass.job || (validClass(job) ? job : '');
+  const resolvedSpecialization = session.specialization || savedClass.specialization ||
+    (job === resolvedJob && validClass(job, specialization) ? specialization || '' : '');
+  if (character === (session.character || '') && initialMap === (session.map || '') &&
+      resolvedJob === (session.job || '') && resolvedSpecialization === (session.specialization || '')) return session;
+  return { ...session, character, map: initialMap, job: resolvedJob, specialization: resolvedSpecialization };
 }
 
 export function activeMilliseconds(session, now) {
