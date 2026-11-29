@@ -1,5 +1,5 @@
-import { profileClass, validClass } from './jobs.js?v=0.8.10';
-import { experienceToNext, knownExperienceBetween } from './experience.js?v=0.8.10';
+import { profileClass, validClass } from './jobs.js?v=0.9.0';
+import { experienceToNext, knownExperienceBetween } from './experience.js?v=0.9.0';
 
 export const MAX_LEVELS_PER_SESSION = 200;
 
@@ -150,6 +150,7 @@ export function finishSession(session, data) {
   const elapsedMs = Math.max(session.activeMs, session.endedAt - session.startedAt);
   return {
     ...session, status: 'completed', finalLevel, finalExp, finalMesos,
+    ...(data.pickupSummary ? { pickupSummary: data.pickupSummary } : {}),
     externalDeposits, externalWithdrawals, inventoryCost, expRequirements: requirements,
     expGained, netMesos, elapsedMs,
     expPerHour: expGained / hours,

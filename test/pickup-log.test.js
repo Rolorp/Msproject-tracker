@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { pickupArrivals, parsePickupMesos, pickupRegions } from '../dist/pickup-log.js';
+
+const glyphs = start => {
+  const mask = new Uint8Array(720);
+  mask.fill(1, start, start + 45);
+  return { mask, points: 45 };
+};
+
+test('tracks repeated equal amounts from the position of older notices', () => {
+  const exp = glyphs(5), mesos = glyphs(160), item = glyphs(315);
+  const before = [null, null, null, item, exp, mesos];
+  const after = [null, null, item, exp, mesos, mesos];
+  assert.deepEqual(pickupArrivals(before, after), { shift: 1, slots: [5], uncertain: false });
+  assert.deepEqual(pickupArrivals(after, after), { shift: 0, slots: [], uncertain: false });
+  assert.deepEqual(pickupArrivals(after, [null, null, null, null, mesos, mesos]), { shift: 0, slots: [], uncertain: false });
+});
+
+test('counts both arriving rows in a burst, without inferring a completely replaced stack', () => {
+  const rows = [5, 105, 205, 305, 405, 505, 605].map(glyphs);
+  assert.deepEqual(pickupArrivals(rows.slice(0, 6), [...rows.slice(2, 6), rows[6], rows[0]]).slots, [4, 5]);
+  assert.deepEqual(pickupArrivals(rows.slice(0, 6), Array(6).fill(glyphs(655))), { shift: 0, slots: [], uncertain: true });
+});
+
+test('uses a marked region and keeps automatic regions inside captures', () => {
+  const region = { x0: 840, x1: 1279, y0: 410, y1: 668 };
+  assert.deepEqual(pickupRegions({}, region), [region]);
+  for (const [width, height] of [[1024, 768], [1280, 720], [2560, 1440], [3440, 1440], [3840, 2160]]) {
+    const data = new Uint8ClampedArray(width * height * 4);
+    const found = pickupRegions({ data, width, height });
+    assert.equal(found.length, 2);
+    assert.ok(found.every(box => box.x0 >= 0 && box.x1 <= width && box.y0 >= 0 && box.y1 <= height));
+  }
+});
+
+test('reads positive mesos notices without interpreting EXP, items or broken amounts', () => {
+  assert.equal(parsePickupMesos('You have gained mesos (+1,234)'), 1234);
+  assert.equal(parsePickupMesos('You have gained mesos (+150)'), 150);
+  assert.equal(parsePickupMesos('You received EXP (+150)'), undefined);
+  assert.equal(parsePickupMesos('You have gained mesos (+1,23)'), undefined);
+  assert.equal(parsePickupMesos('You have gained mesos (+1,2O0)'), undefined);
+  assert.equal(parsePickupMesos('Orange Potion x1 earned. (Use)'), undefined);
+});
