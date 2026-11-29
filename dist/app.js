@@ -1,11 +1,11 @@
-import { createSession, activeMilliseconds, pauseSession, resumeSession, stopSession, finishSession, fillSessionDetails, MAX_LEVELS_PER_SESSION } from './session.js?v=0.8.8';
-import { experienceToNext } from './experience.js?v=0.8.8';
-import { saveProfile } from './profile.js?v=0.8.8';
-import { emptyState, restoreState } from './state.js?v=0.8.8';
-import { setupImageImport } from './ocr.js?v=0.8.8';
-import { setupScreenCapture } from './screen-capture.js?v=0.8.8';
-import { ATTRIBUTES, CHARACTER_FIELDS, COMBAT_FIELDS, PROGRESS_FIELDS } from './character-fields.js?v=0.8.8';
-import { JOBS, profileClass, classLabel, validClass } from './jobs.js?v=0.8.8';
+import { createSession, activeMilliseconds, pauseSession, resumeSession, stopSession, finishSession, fillSessionDetails, MAX_LEVELS_PER_SESSION } from './session.js?v=0.8.9';
+import { experienceToNext } from './experience.js?v=0.8.9';
+import { saveProfile } from './profile.js?v=0.8.9';
+import { emptyState, restoreState } from './state.js?v=0.8.9';
+import { setupImageImport } from './ocr.js?v=0.8.9';
+import { setupScreenCapture } from './screen-capture.js?v=0.8.9';
+import { ATTRIBUTES, CHARACTER_FIELDS, COMBAT_FIELDS, PROGRESS_FIELDS } from './character-fields.js?v=0.8.9';
+import { JOBS, profileClass, classLabel, validClass } from './jobs.js?v=0.8.9';
 
 const STORAGE_KEY = 'msproject-tracker.v1';
 const $ = id => document.getElementById(id);
@@ -442,6 +442,31 @@ $('continue').addEventListener('click', () => updateState(current => {
   delete session.endedAt;
   return { ...current, current: session };
 }));
+
+function resetSessionInputs() {
+  const form = $('start-form');
+  const { elements } = form;
+  for (const field of ['exp', 'mesos']) elements[field].value = '';
+  for (const field of ['character', 'job', 'specialization', 'map', 'level']) {
+    const control = elements[field];
+    if (!control.readOnly && !control.disabled && control.value === capturedInputs.get(control)) control.value = '';
+  }
+  updateSpecializations(elements.specialization.value, form);
+}
+
+$('cancel-session').addEventListener('click', async () => {
+  const sessionId = state.current?.id;
+  if (state.current?.status !== 'finishing') return;
+  const discarded = await updateState(current => {
+    if (current.current?.id !== sessionId || current.current.status !== 'finishing') return current;
+    return { ...current, current: null };
+  });
+  if (discarded && !state.current && !state.history.some(session => session.id === sessionId)) {
+    resetSessionInputs();
+    message('Sesión descartada.');
+  }
+});
+
 $('finish-form').elements.level.addEventListener('input', renderRequirements);
 $('finish-form').addEventListener('submit', async event => {
   event.preventDefault();
@@ -451,15 +476,7 @@ $('finish-form').addEventListener('submit', async event => {
     const completed = finishSession(current.current, data);
     return { ...current, current: null, history: [completed, ...current.history] };
   });
-  if (saved) {
-    const { elements } = $('start-form');
-    for (const field of ['exp', 'mesos']) elements[field].value = '';
-    for (const field of ['character', 'job', 'specialization', 'map', 'level']) {
-      const control = elements[field];
-      if (!control.readOnly && !control.disabled && control.value === capturedInputs.get(control)) control.value = '';
-    }
-    updateSpecializations(elements.specialization.value, $('start-form'));
-  }
+  if (saved) resetSessionInputs();
 });
 
 for (const id of ['start-form', 'finish-form']) {

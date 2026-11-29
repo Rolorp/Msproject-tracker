@@ -77,6 +77,41 @@ test('la lectura de ventana mantiene la EXP pendiente cuando solo se ve la ficha
   }
 });
 
+test('aísla el nombre debajo del job cuando el OCR separa los caracteres', async () => {
+  const width = 1280, height = 720;
+  const data = new Uint8ClampedArray(width * height * 4);
+  const paint = (left, right, color) => {
+    for (let y = 700; y < 715; y += 1) {
+      for (let x = left; x < right; x += 1) data.set(color, (y * width + x) * 4);
+    }
+  };
+  paint(460, 550, [210, 10, 10, 255]);
+  paint(560, 650, [10, 84, 210, 255]);
+  const previous = globalThis.document;
+  globalThis.document = { createElement: () => new PixelCanvas() };
+  let parameters;
+  const worker = {
+    setParameters: async options => { parameters = options; },
+    recognize: async () => {
+      const { tessedit_pageseg_mode: mode, tessedit_char_whitelist: whitelist } = parameters;
+      let text = '';
+      if (whitelist.startsWith('EXP')) text = 'EXP. 85,921 (16.83%)';
+      else if (whitelist === '0123456789') text = '46';
+      else if (!whitelist && mode === '6') text = 'Wizard (Fire/Poison)\nNina Maple';
+      else if (whitelist.startsWith('ABC') && mode === '13') text = 'Nina Maple';
+      return { data: { text, confidence: 95, blocks: [] } };
+    }
+  };
+  try {
+    const reading = await recognizeSessionFrame(worker, { width, height, data }, () => false, true, false);
+    assert.equal(reading.name, 'NinaMaple');
+    assert.equal(reading.specialization, 'Wizard (Fire/Poison)');
+  } finally {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  }
+});
+
 test('elimina el fragmento del icono del minimapa y conserva el nombre y el área', async () => {
   const width = 800, height = 500;
   const data = new Uint8ClampedArray(width * height * 4);
@@ -135,6 +170,9 @@ test('el catálogo elimina el prefijo del icono cuando coinciden calle y mapa', 
   ]);
   assert.equal(canonicalMapLabel(['Ry Victoria Road', 'Kerning City'], labels), 'Victoria Road · Kerning City');
   assert.equal(canonicalMapLabel(['RY Victoria Road Kerning City'], labels), 'Victoria Road · Kerning City');
+  assert.equal(canonicalMapLabel(['IXRYVictoria Road', 'Kerning City'], labels), 'Victoria Road · Kerning City');
+  assert.equal(canonicalMapLabel(['LURY', 'Victoria Road', 'Kerning City'], labels), 'Victoria Road · Kerning City');
+  assert.equal(canonicalMapLabel(['IRP) | Victoria Road', 'Kerning City']), 'Victoria Road · Kerning City');
   assert.equal(canonicalMapLabel(['P) Kerning City Subway', 'Line 1<Area 2>'], labels), 'Kerning City Subway · Line 1 <Area 2>');
   assert.equal(canonicalMapLabel(['Victoria Road', 'Unknown Town'], labels), undefined);
   assert.equal(canonicalMapLabel(['Victoria Road', 'Ant Tunnel I'], labels), undefined);

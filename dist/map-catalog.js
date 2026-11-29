@@ -1,6 +1,4 @@
-const MAPS_URL = 'https://osmsdataexplorer.com/data/api/v1/maps.json';
-let catalog;
-let pending;
+import { MAP_LABELS } from './map-labels.js?v=0.8.9';
 
 function mapKey(text) {
   return text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -20,19 +18,7 @@ export function indexMapLabels(records) {
   return labels;
 }
 
-export function loadMapCatalog() {
-  if (catalog || pending) return pending;
-  pending = fetch(MAPS_URL, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(5000) })
-    .then(response => response.ok ? response.json() : null)
-    .then(records => {
-      if (!Array.isArray(records)) return;
-      const labels = indexMapLabels(records);
-      if (labels.size) catalog = labels;
-    })
-    .catch(() => { /* Capture can continue using the OCR text. */ })
-    .finally(() => { pending = null; });
-  return pending;
-}
+const catalog = indexMapLabels(MAP_LABELS);
 
 export function canonicalMapLabel(names, labels = catalog) {
   if (!labels || !names.length) return undefined;
@@ -40,9 +26,12 @@ export function canonicalMapLabel(names, labels = catalog) {
   const key = mapKey(text);
   if (labels.has(key)) return labels.get(key) || undefined;
 
-  // Accept a short stray prefix only if the remaining full label is in the catalog.
-  const withoutIcon = text.replace(/^[\p{L}\p{N}]{1,2}[)\]|¦]*\s+/u, '');
-  if (withoutIcon === text) return undefined;
-  const match = labels.get(mapKey(withoutIcon));
-  return match?.includes(' · ') ? match : undefined;
+  // The icon can be read as several characters, a separate line or a prefix
+  // attached to the street. Keep only an unambiguous match on both labels.
+  const matches = new Set();
+  for (let cut = 1; cut <= 12 && cut < key.length; cut += 1) {
+    const match = labels.get(key.slice(cut).trimStart());
+    if (match?.includes(' · ')) matches.add(match);
+  }
+  return matches.size === 1 ? matches.values().next().value : undefined;
 }

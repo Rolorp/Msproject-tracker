@@ -304,7 +304,7 @@ export function minimapHeaderRegions({ data, width, height }) {
     && y1 - y0 <= (x1 - x0) * .15);
 }
 
-export function hudGaugeRegions({ data, width, height }) {
+export function hudGaugeRegions({ data, width, height }, startRatio = .87) {
   const tone = (x, y) => {
     const offset = (y * width + x) * 4;
     const r = data[offset], g = data[offset + 1], b = data[offset + 2];
@@ -314,7 +314,7 @@ export function hudGaugeRegions({ data, width, height }) {
     return 0;
   };
   const minRun = Math.max(5, Math.round(width * .003));
-  const start = Math.round(height * .87);
+  const start = Math.round(height * startRatio);
   for (let y = height - 2; y > start; y -= 2) {
     const runs = [[], [], [], []];
     let kind = 0, left = 0;
