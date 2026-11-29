@@ -1,7 +1,18 @@
-import { EXP_TO_NEXT } from './classic-world-exp.js?v=0.8.7';
+import { EXP_TO_NEXT } from './classic-world-exp.js?v=0.8.8';
 
 export function experienceToNext(level) {
   return Number.isSafeInteger(level) && level >= 1 ? EXP_TO_NEXT[level] : undefined;
+}
+
+export function estimateNextLevel(level, exp, expPerHour) {
+  const required = experienceToNext(level);
+  if (required === undefined || !Number.isSafeInteger(exp) || exp < 0 || exp > required) return null;
+  const remainingExp = required - exp;
+  return {
+    level: level + 1,
+    remainingExp,
+    minutes: Number.isFinite(expPerHour) && expPerHour > 0 ? remainingExp / expPerHour * 60 : null
+  };
 }
 
 export function knownExperienceBetween(initialLevel, finalLevel) {
