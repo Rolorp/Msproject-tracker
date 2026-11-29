@@ -1,9 +1,11 @@
-import { recognizeSessionFrame } from './ocr-image.js?v=0.8.10';
-import { createOcrWorker } from './ocr-worker.js?v=0.8.10';
-import { activeMilliseconds, freshFinishReading, recordLiveProgress } from './session.js?v=0.8.10';
-import { setupCaptureZones } from './screen-zones.js?v=0.8.10';
-import { estimateNextLevel } from './experience.js?v=0.8.10';
-import { CLASSIC_WORLD_LEVEL_CAP } from './classic-world-exp.js?v=0.8.10';
+import { recognizeSessionFrame } from './ocr-image.js?v=0.9.0';
+import { createOcrWorker } from './ocr-worker.js?v=0.9.0';
+import { activeMilliseconds, freshFinishReading, recordLiveProgress } from './session.js?v=0.9.0';
+import { setupCaptureZones } from './screen-zones.js?v=0.9.0';
+import { estimateNextLevel } from './experience.js?v=0.9.0';
+import { CLASSIC_WORLD_LEVEL_CAP } from './classic-world-exp.js?v=0.9.0';
+import { pickupRegions } from './pickup-log.js?v=0.9.0';
+import { setupPickupCapture } from './pickup-capture.js?v=0.9.0';
 
 const INTERVAL = 3500;
 const FINAL_BALANCE_INTERVAL = 2500;
@@ -34,7 +36,7 @@ function nextLevelText(exp, rate) {
 export function setupScreenCapture(getSession, applyValues) {
   const $ = id => document.getElementById(id);
   const panel = $('screen-capture');
-  if (!navigator.mediaDevices?.getDisplayMedia) return { sync() {}, refresh() {} };
+  if (!navigator.mediaDevices?.getDisplayMedia) return { sync() {}, refresh() {}, getPickupSummary: async () => null };
 
   const share = $('screen-share');
   const stop = $('screen-stop');
@@ -44,6 +46,7 @@ export function setupScreenCapture(getSession, applyValues) {
   const status = $('screen-status');
   const finalMesos = $('finish-form').elements.mesos;
   const finalMesosStatus = $('finish-mesos-status');
+  const pickups = setupPickupCapture();
   let connection = null;
   let permissionRequest = null;
   let previousSession = null;
@@ -104,6 +107,10 @@ export function setupScreenCapture(getSession, applyValues) {
     const session = getSession();
     const tracking = ['running', 'paused'].includes(session?.status);
     const readable = !!connection?.ready;
+    const pickupVideo = readable && connection.pickupResolution === `${connection.video.videoWidth}x${connection.video.videoHeight}`
+      ? connection.video : null;
+    pickups.sync(session, pickupVideo, connection?.pickupRegions);
+    const pickedUp = session && pickups.snapshot(session.id);
     share.hidden = !!connection;
     share.disabled = !!permissionRequest;
     stop.hidden = !connection && !permissionRequest;
@@ -113,7 +120,7 @@ export function setupScreenCapture(getSession, applyValues) {
     saveFrame.hidden = !connection?.frame;
     markZones.hidden = !connection?.frame;
     $('screen-review').hidden = tracking || !review;
-    $('screen-live').hidden = !tracking || (!connection && !live.exp && !live.mesos);
+    $('screen-live').hidden = !tracking || (!connection && !live.exp && !live.mesos && !pickedUp?.count);
 
     if (status.textContent !== notice) status.textContent = notice;
     const balancePrompt = wantsFinalBalance() ? connection
@@ -161,6 +168,13 @@ export function setupScreenCapture(getSession, applyValues) {
         mesos.rate === null ? null : `${FORMAT.format(mesos.rate)} mesos/h según saldo`
       ].filter(Boolean).join(' · ') : 'Pendiente';
       $('screen-mesos-time').textContent = stamp(mesos) || 'Abre el inventario para leer el saldo.';
+      const hours = activeMilliseconds(session, Date.now()) / 3_600_000;
+      const pickupRate = pickedUp?.count && !warmingUp ? ` · ${FORMAT.format(pickedUp.total / hours)} mesos/h` : '';
+      $('screen-pickups').textContent = pickedUp?.count ? `${FORMAT.format(pickedUp.total)}${pickupRate}` : 'Sin avisos de mesos detectados';
+      $('screen-pickups-status').textContent = session.status === 'paused' ? 'En pausa' : !connection
+        ? 'Comparte la ventana para leer los avisos.' : pickedUp?.incomplete || pickedUp?.lastFrameAt && Date.now() - pickedUp.lastFrameAt > 1000
+          ? 'Lectura parcial · algunos avisos pueden faltar' : pickedUp?.located
+            ? 'Leyendo los avisos de recogida' : 'Esperando un aviso de recogida';
     }
   }
 
@@ -271,6 +285,16 @@ export function setupScreenCapture(getSession, applyValues) {
         return;
       }
 
+      const zones = captureZones.forFrame(frame, canvas.captureResolution);
+      const nativeBounds = pickupRegions(frame, zones.pickups)
+        .map(bounds => Object.fromEntries(Object.entries(bounds).map(([key, value]) => [key, value / scale])));
+      if (current.pickupResolution !== canvas.captureResolution || current.pickupRegions?.length !== nativeBounds.length || nativeBounds.some((bounds, index) =>
+        Object.keys(bounds).some(key => Math.abs(bounds[key] - current.pickupRegions[index][key]) > 3 / scale))) {
+        current.pickupRegions = nativeBounds;
+        current.pickupResolution = canvas.captureResolution;
+      }
+      pickups.sync(session, video, current.pickupRegions);
+
       if (!current.worker) {
         const worker = await createOcrWorker();
         if (connection !== current) {
@@ -302,7 +326,7 @@ export function setupScreenCapture(getSession, applyValues) {
         });
         values = await Promise.race([
           recognizeSessionFrame(worker, frame, () => expired || !currentPhase(), readDetails, searchInventory,
-            captureZones.forFrame(frame, canvas.captureResolution), reading => {
+            zones, reading => {
               if (expired || !currentPhase()) return;
               const updated = ['name', 'job', 'specialization', 'map', 'level', 'exp', 'mesos']
                 .some(field => reading[field] !== undefined && reading[field] !== partialReading?.[field]);
@@ -419,7 +443,7 @@ export function setupScreenCapture(getSession, applyValues) {
     refresh();
     try {
       const stream = await navigator.mediaDevices.getDisplayMedia({
-        video: { displaySurface: 'window', frameRate: { ideal: 4, max: 8 } },
+        video: { displaySurface: 'window', frameRate: { ideal: 15, max: 20 } },
         audio: false,
         selfBrowserSurface: 'exclude'
       });
@@ -487,6 +511,7 @@ export function setupScreenCapture(getSession, applyValues) {
   panel.hidden = false;
   return {
     refresh,
+    getPickupSummary: id => pickups.finish(id),
     sync() {
       const session = getSession();
       const previous = previousSession;

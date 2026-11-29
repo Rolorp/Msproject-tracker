@@ -1,11 +1,11 @@
-import { createSession, activeMilliseconds, pauseSession, resumeSession, stopSession, finishSession, fillSessionDetails, MAX_LEVELS_PER_SESSION } from './session.js?v=0.8.10';
-import { experienceToNext } from './experience.js?v=0.8.10';
-import { saveProfile } from './profile.js?v=0.8.10';
-import { emptyState, restoreState } from './state.js?v=0.8.10';
-import { setupImageImport } from './ocr.js?v=0.8.10';
-import { setupScreenCapture } from './screen-capture.js?v=0.8.10';
-import { ATTRIBUTES, CHARACTER_FIELDS, COMBAT_FIELDS, PROGRESS_FIELDS } from './character-fields.js?v=0.8.10';
-import { JOBS, profileClass, classLabel, validClass } from './jobs.js?v=0.8.10';
+import { createSession, activeMilliseconds, pauseSession, resumeSession, stopSession, finishSession, fillSessionDetails, MAX_LEVELS_PER_SESSION } from './session.js?v=0.9.0';
+import { experienceToNext } from './experience.js?v=0.9.0';
+import { saveProfile } from './profile.js?v=0.9.0';
+import { emptyState, restoreState } from './state.js?v=0.9.0';
+import { setupImageImport } from './ocr.js?v=0.9.0';
+import { setupScreenCapture } from './screen-capture.js?v=0.9.0';
+import { ATTRIBUTES, CHARACTER_FIELDS, COMBAT_FIELDS, PROGRESS_FIELDS } from './character-fields.js?v=0.9.0';
+import { JOBS, profileClass, classLabel, validClass } from './jobs.js?v=0.9.0';
 
 const STORAGE_KEY = 'msproject-tracker.v1';
 const $ = id => document.getElementById(id);
@@ -306,6 +306,11 @@ function renderResults() {
   $('result-exp-rate').textContent = numberFormat.format(elapsed ? result.elapsedExpPerHour : result.expPerHour);
   $('result-mesos').textContent = numberFormat.format(result.netMesos);
   $('result-mesos-rate').textContent = numberFormat.format(elapsed ? result.elapsedMesosPerHour : result.mesosPerHour);
+  const pickups = $('result-pickups');
+  const detected = result.pickupSummary;
+  pickups.hidden = !detected;
+  pickups.textContent = detected
+    ? `Mesos detectados ${numberFormat.format(detected.mesos)} · ${numberFormat.format(detected.mesos * 3_600_000 / result.activeMs)} mesos/h de tiempo activo${detected.partial ? ' · lectura parcial' : ''}` : '';
   $('result-duration').textContent = `${dateFormat.format(result.startedAt)} · Tiempo activo ${formatDuration(result.activeMs)} · Tiempo total ${formatDuration(result.elapsedMs)}`;
   renderProfileSnapshot(result.characterSnapshot);
 }
@@ -472,11 +477,15 @@ $('finish-form').addEventListener('submit', async event => {
   event.preventDefault();
   showFormFeedback(event.target);
   const data = Object.fromEntries(new FormData(event.target));
+  const session = state.current;
+  if (session?.status !== 'finishing') return;
+  const pickupSummary = await screenCapture.getPickupSummary(session.id);
   const saved = await updateState(current => {
-    const completed = finishSession(current.current, data);
+    if (current.current?.id !== session.id || current.current?.endedAt !== session.endedAt) return current;
+    const completed = finishSession(current.current, { ...data, pickupSummary });
     return { ...current, current: null, history: [completed, ...current.history] };
   });
-  if (saved) resetSessionInputs();
+  if (saved && !state.current) resetSessionInputs();
 });
 
 for (const id of ['start-form', 'finish-form']) {

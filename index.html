@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#10241f">
   <meta name="description" content="Mide la EXP y los mesos por hora de tus sesiones de MapleStory Classic World.">
   <title>MSproject tracker</title>
-  <link rel="stylesheet" href="styles.css?v=0.8.10">
-  <script type="module" src="app.js?v=0.8.10"></script>
+  <link rel="stylesheet" href="styles.css?v=0.9.0">
+  <script type="module" src="app.js?v=0.9.0"></script>
 </head>
 <body>
   <header class="topbar">
@@ -104,6 +104,7 @@
           <dl id="screen-live" class="screen-live" hidden>
             <div><dt>EXP actual</dt><dd><span id="screen-exp"></span><small id="screen-exp-projection" class="screen-projection" hidden></small><small id="screen-exp-time"></small></dd></div>
             <div><dt>Saldo de mesos</dt><dd><span id="screen-mesos"></span><small id="screen-mesos-time"></small></dd></div>
+            <div><dt>Mesos detectados</dt><dd><span id="screen-pickups"></span><small id="screen-pickups-status"></small></dd></div>
           </dl>
         </section>
         <form id="start-form">
@@ -150,7 +151,7 @@
       <div class="section-heading"><h2>Resultado de la sesión</h2><label class="time-basis">Calcular por<select id="time-basis"><option value="active">Tiempo activo</option><option value="elapsed">Tiempo total, con pausas</option></select></label></div>
       <div class="metrics">
         <article><h3>EXP ganada</h3><p id="result-exp"></p></article><article><h3>EXP / hora</h3><p id="result-exp-rate"></p></article><article><h3>Mesos netos</h3><p id="result-mesos"></p></article><article><h3>Mesos / hora</h3><p id="result-mesos-rate"></p></article>
-      </div><p id="result-duration" class="form-hint"></p>
+      </div><p id="result-pickups" class="form-hint" hidden></p><p id="result-duration" class="form-hint"></p>
       <details id="result-profile" hidden><summary>Perfil usado en esta sesión</summary><dl id="result-profile-values"></dl></details>
     </section>
     <section class="history" aria-labelledby="history-heading">
@@ -161,7 +162,7 @@
   </main>
   <dialog id="screen-zone-dialog" aria-labelledby="screen-zone-heading">
     <div class="section-heading"><h2 id="screen-zone-heading">Zonas de lectura</h2><button id="screen-zone-close" type="button" class="secondary">Cerrar</button></div>
-    <label>Dato<select id="screen-zone-kind"><option value="exp">EXP de la barra inferior</option><option value="mesos">Saldo de mesos del inventario</option><option value="map">Nombre del mapa</option></select></label>
+    <label>Dato<select id="screen-zone-kind"><option value="exp">EXP de la barra inferior</option><option value="mesos">Saldo de mesos del inventario</option><option value="map">Nombre del mapa</option><option value="pickups">Avisos de recogida</option></select></label>
     <p id="screen-zone-hint" class="form-hint"></p>
     <div class="screen-zone-preview"><canvas id="screen-zone-image" aria-label="Fotograma para marcar dos esquinas"></canvas><span id="screen-zone-box" hidden></span></div>
     <p id="screen-zone-status" class="form-hint" role="status"></p>
@@ -194,6 +195,6 @@
       <button id="ocr-apply" type="submit" disabled>Aplicar datos revisados</button>
     </form>
   </dialog>
-  <footer><span>MSproject tracker · v0.8.10 · Proyecto de fans independiente</span><span>Catálogo de mapas de <a href="https://osmsdataexplorer.com/">OSMS Data Explorer (@ohmi)</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></span></footer>
+  <footer><span>MSproject tracker · v0.9.0 · Proyecto de fans independiente</span><span>Catálogo de mapas de <a href="https://osmsdataexplorer.com/">OSMS Data Explorer (@ohmi)</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></span></footer>
 </body>
 </html>
