@@ -77,6 +77,37 @@ test('la lectura de ventana mantiene la EXP pendiente cuando solo se ve la ficha
   }
 });
 
+test('lee el personaje desde HP y MP impresos aunque no encuentre las barras de color', async () => {
+  const width = 1000, height = 800;
+  const source = { width, height, data: new Uint8ClampedArray(width * height * 4).fill(255) };
+  const previous = globalThis.document;
+  globalThis.document = { createElement: () => new PixelCanvas() };
+  const words = [
+    { text: 'HP', bbox: { x0: 640, x1: 665, y0: 170, y1: 184 } },
+    { text: 'MP', bbox: { x0: 800, x1: 825, y0: 171, y1: 185 } },
+    { text: 'EXP.', bbox: { x0: 960, x1: 994, y0: 162, y1: 193 } },
+    { text: '85,921', bbox: { x0: 997, x1: 1060, y0: 162, y1: 193 } },
+    { text: '(16.83%)', bbox: { x0: 1066, x1: 1152, y0: 162, y1: 193 } }
+  ];
+  let mode;
+  const worker = {
+    setParameters: async parameters => { mode = parameters.tessedit_pageseg_mode; },
+    recognize: async () => ({ data: {
+      text: mode === '6' ? 'Wizard (Fire, Poison)\nMaplePilot7' : 'EXP. 85,921 (16.83%)',
+      blocks: mode === '11' ? [{ paragraphs: [{ lines: [{ words }] }] }] : []
+    } })
+  };
+  try {
+    const { name, job, specialization, exp } = await recognizeSessionFrame(worker, source, () => false, true, false);
+    assert.deepEqual({ name, job, specialization, exp }, {
+      name: 'MaplePilot7', job: 'Magician', specialization: 'Wizard (Fire/Poison)', exp: 85921
+    });
+  } finally {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  }
+});
+
 test('aísla el nombre debajo del job cuando el OCR separa los caracteres', async () => {
   const width = 1280, height = 720;
   const data = new Uint8ClampedArray(width * height * 4);

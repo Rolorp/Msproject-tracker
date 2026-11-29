@@ -1,6 +1,7 @@
 const STORAGE_KEY = 'msproject-tracker.capture-zones';
 const hints = {
   exp: 'Marca dos esquinas alrededor del número de EXP en la barra inferior. Puedes incluir la etiqueta EXP.',
+  identity: 'Marca las dos líneas a la izquierda de HP, con el job o especialización arriba y el nombre abajo. Deja fuera el nivel y la barra de HP.',
   mesos: 'Marca dos esquinas que encierren la casilla blanca completa del saldo. El inventario debe estar abierto.',
   map: 'Marca las líneas de texto debajo del título del minimapa. Deja fuera el icono y el dibujo del mapa.',
   pickups: 'Marca toda la columna de avisos en la esquina inferior derecha, desde la fila superior hasta la inferior. Incluye el texto completo y deja un margen pequeño.'

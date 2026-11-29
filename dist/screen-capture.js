@@ -1,11 +1,11 @@
-import { recognizeSessionFrame } from './ocr-image.js?v=0.9.0';
-import { createOcrWorker } from './ocr-worker.js?v=0.9.0';
-import { activeMilliseconds, freshFinishReading, recordLiveProgress } from './session.js?v=0.9.0';
-import { setupCaptureZones } from './screen-zones.js?v=0.9.0';
-import { estimateNextLevel } from './experience.js?v=0.9.0';
-import { CLASSIC_WORLD_LEVEL_CAP } from './classic-world-exp.js?v=0.9.0';
-import { pickupRegions } from './pickup-log.js?v=0.9.0';
-import { setupPickupCapture } from './pickup-capture.js?v=0.9.0';
+import { recognizeSessionFrame } from './ocr-image.js?v=0.9.1';
+import { createOcrWorker } from './ocr-worker.js?v=0.9.1';
+import { activeMilliseconds, freshFinishReading, recordLiveProgress } from './session.js?v=0.9.1';
+import { setupCaptureZones } from './screen-zones.js?v=0.9.1';
+import { estimateNextLevel } from './experience.js?v=0.9.1';
+import { CLASSIC_WORLD_LEVEL_CAP } from './classic-world-exp.js?v=0.9.1';
+import { pickupRegions } from './pickup-log.js?v=0.9.1';
+import { setupPickupCapture } from './pickup-capture.js?v=0.9.1';
 
 const INTERVAL = 3500;
 const FINAL_BALANCE_INTERVAL = 2500;
@@ -17,6 +17,13 @@ const OCR_IDLE_LIMIT = 20000;
 const OCR_FRAME_LIMIT = 40000;
 const FORMAT = new Intl.NumberFormat('es', { maximumFractionDigits: 2 });
 const TIME = new Intl.DateTimeFormat('es', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+const normalizeName = name => name.toLowerCase().replace(/[il1]/g, 'i');
+
+function retainIdentity(previous, reading) {
+  if (!previous || previous.name && reading.name && normalizeName(previous.name) !== normalizeName(reading.name)) return reading;
+  return { ...reading, name: reading.name ?? previous.name, job: reading.job ?? previous.job,
+    specialization: reading.specialization ?? (!reading.job || reading.job === previous.job ? previous.specialization : undefined) };
+}
 
 function nextLevelText(exp, rate) {
   if (exp?.level === CLASSIC_WORLD_LEVEL_CAP) return 'Nivel máximo';
@@ -56,7 +63,10 @@ export function setupScreenCapture(getSession, applyValues) {
   let latestReading = null;
   let notice = 'Selecciona la ventana de MapleStory. Abre el inventario al tomar los valores iniciales y finales.';
   const captureZones = setupCaptureZones(() => connection?.frame, () => {
-    if (connection) connection.detailsRead = false;
+    if (connection) {
+      connection.detailsRead = false;
+      connection.specializationAttempts = 0;
+    }
     takeReading(connection, getSession()?.status !== 'running', true);
   });
   const wantsFinalBalance = () => getSession()?.status === 'finishing' && finalMesos.value === '';
@@ -89,11 +99,15 @@ export function setupScreenCapture(getSession, applyValues) {
     const previous = reading => reading ? ` · última lectura hace ${age(reading.capturedAt)} s` : '';
     const details = connection?.details;
     const identity = [details?.name, details?.job, details?.specialization].filter(Boolean).join(' · ');
+    const missing = [!details?.name && 'nombre', !details?.job && 'job',
+      details?.job && diagnosis?.level >= 30 && !details.specialization && 'especialización'].filter(Boolean).join(', ');
+    const characterText = identity ? [identity, missing && `Pendiente ${missing}`].filter(Boolean).join(' · ')
+      : connection ? 'Pendiente · deja visible la barra inferior o marca Nombre y clase' : 'Pendiente de captura';
     for (const [id, text, ready] of [
       ['capture-window-state', windowText, connection?.frameState === 'received'],
       ['capture-exp-state', (connection ? expText : 'Pendiente de captura') + (tracking && !detectedExp ? previous(live.exp) : ''), !!detectedExp && recent(diagnosis.capturedAt)],
       ['capture-mesos-state', (connection ? mesosText : 'Pendiente de captura') + (tracking && diagnosis?.inventory !== 'read' ? previous(live.mesos) : ''), diagnosis?.inventory === 'read' && recent(balanceAt)],
-      ['capture-character-state', identity || (connection ? 'Pendiente · deja visible la barra inferior' : 'Pendiente de captura'), !!identity],
+      ['capture-character-state', characterText, !!identity && !missing],
       ['capture-map-state', details?.map || (details?.mapVisible ? 'Minimapa detectado · nombre pendiente'
         : connection ? 'Opcional · abre el minimapa y vuelve a leer' : 'Pendiente de captura'), !!details?.map]
     ]) {
@@ -233,6 +247,7 @@ export function setupScreenCapture(getSession, applyValues) {
     const session = getSession();
     const phase = session?.status;
     const readDetails = !balanceOnly && (forReview || force || !current.detailsRead);
+    const previousDetails = current.details;
     const currentPhase = () => {
       const active = getSession();
       return connection === current && active?.id === session?.id && active?.status === phase &&
@@ -335,10 +350,13 @@ export function setupScreenCapture(getSession, applyValues) {
               armDeadline();
               if (balanceOnly) return;
               diagnosis = { ...reading, capturedAt };
-              if (readDetails && (reading.name || reading.job || reading.map)) current.details = reading;
+              const display = readDetails ? retainIdentity(previousDetails, reading) : reading;
+              if (readDetails && (display.name || display.job || display.map)) {
+                current.details = { ...display, map: display.map ?? previousDetails?.map };
+              }
               if (forReview) {
-                review = { values: reading, capturedAt };
-                applyValues(reading);
+                review = { values: display, capturedAt };
+                applyValues(display);
               }
               refresh();
             }, { balanceOnly, scanInventoryLabels: !balanceOnly || current.finalBalanceAttempts % 3 === 0 }),
@@ -364,16 +382,21 @@ export function setupScreenCapture(getSession, applyValues) {
         }
         return;
       }
-      if (previousReading && (!values.name || !previousReading.name || values.name === previousReading.name)) {
-        values = { ...values, name: values.name ?? previousReading.name, job: values.job ?? previousReading.job,
-          specialization: values.specialization ?? (!values.job || values.job === previousReading.job ? previousReading.specialization : undefined),
+      if (previousReading && (!values.name || !previousReading.name || normalizeName(values.name) === normalizeName(previousReading.name))) {
+        values = { ...retainIdentity(previousReading, values),
           map: values.map ?? previousReading.map, mapVisible: values.mapVisible || previousReading.mapVisible };
       }
-      diagnosis = { ...values, capturedAt, interrupted: expired, timedOut };
       if (readDetails) {
-        current.detailsRead = !expired && !!values.name;
-        if (!expired || values.name || values.job || values.map) current.details = values;
+        values = retainIdentity(previousDetails, values);
+        const mayHaveSpecialization = (values.level ?? previousDetails?.level) >= 30;
+        if (values.job && !values.specialization && mayHaveSpecialization) {
+          current.specializationAttempts = (current.specializationAttempts ?? 0) + 1;
+        }
+        current.detailsRead = !!values.name && !!values.job &&
+          (!!values.specialization || !mayHaveSpecialization || current.specializationAttempts >= 3);
+        if (values.name || values.job || values.map || !expired) current.details = values;
       }
+      diagnosis = { ...values, capturedAt, interrupted: expired, timedOut };
       if (forReview) {
         if (values.name) current.characterName = values.name;
         applyReview(values, capturedAt);
@@ -399,8 +422,9 @@ export function setupScreenCapture(getSession, applyValues) {
       }
       const balanceMissing = values.mesos === undefined && (forReview || force || searchInventory && values.inventory === 'unreadable');
       const mapMissing = readDetails && values.map === undefined && values.mapVisible;
-      const nameMissing = readDetails && !values.name && (values.exp !== undefined || values.job);
-      if (phase !== 'finishing' && !previousReading && (balanceMissing || mapMissing || nameMissing)) retry = values;
+      const identityMissing = readDetails && !current.detailsRead &&
+        (values.exp !== undefined || values.name || values.job);
+      if (phase !== 'finishing' && !previousReading && (balanceMissing || mapMissing || identityMissing)) retry = values;
     } catch {
       if (connection === current && current.worker) {
         current.worker.terminate();
