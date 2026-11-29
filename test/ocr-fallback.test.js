@@ -87,6 +87,9 @@ test('aísla el nombre debajo del job cuando el OCR separa los caracteres', asyn
   };
   paint(460, 550, [210, 10, 10, 255]);
   paint(560, 650, [10, 84, 210, 255]);
+  for (let y = 704; y < 713; y += 1) {
+    for (const x of [339, 340, 344, 345, 349, 350]) data.set([220, 225, 230, 255], (y * width + x) * 4);
+  }
   const previous = globalThis.document;
   globalThis.document = { createElement: () => new PixelCanvas() };
   let parameters;
@@ -98,6 +101,7 @@ test('aísla el nombre debajo del job cuando el OCR separa los caracteres', asyn
       if (whitelist.startsWith('EXP')) text = 'EXP. 85,921 (16.83%)';
       else if (whitelist === '0123456789') text = '46';
       else if (!whitelist && mode === '6') text = 'Wizard (Fire/Poison)\nNina Maple';
+      else if (whitelist.startsWith('ABC') && mode === '7') return { data: { text: 'ee', confidence: 0 } };
       else if (whitelist.startsWith('ABC') && mode === '13') text = 'Nina Maple';
       return { data: { text, confidence: 95, blocks: [] } };
     }

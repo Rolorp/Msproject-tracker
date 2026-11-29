@@ -1,9 +1,9 @@
-import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryLabelRegions, inventoryFooterRegions, hudGaugeRegions, hudIdentityBox, minimapHeaderRegions } from './ocr-panels.js?v=0.8.9';
-import { extractValues, layoutText, OCR_FIELDS, parseHudExp, parseJoinedHudExp } from './ocr-parser.js?v=0.8.9';
-import { extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, hudExperienceFits, mergeReadings } from './ocr-evidence.js?v=0.8.9';
-import { balanceDigits, resizePixels, panelPixels, trimBalanceBorders } from './ocr-pixels.js?v=0.8.9';
-import { parseOcrClass } from './jobs.js?v=0.8.9';
-import { canonicalMapLabel } from './map-catalog.js?v=0.8.9';
+import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryLabelRegions, inventoryFooterRegions, hudGaugeRegions, hudIdentityBox, minimapHeaderRegions } from './ocr-panels.js?v=0.8.10';
+import { extractValues, layoutText, OCR_FIELDS, parseHudExp, parseJoinedHudExp } from './ocr-parser.js?v=0.8.10';
+import { extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, hudExperienceFits, mergeReadings } from './ocr-evidence.js?v=0.8.10';
+import { balanceDigits, resizePixels, panelPixels, trimBalanceBorders } from './ocr-pixels.js?v=0.8.10';
+import { parseOcrClass } from './jobs.js?v=0.8.10';
+import { canonicalMapLabel } from './map-catalog.js?v=0.8.10';
 
 function imagePixels(image) {
   const canvas = document.createElement('canvas');
@@ -168,6 +168,19 @@ function identityFromLines(text) {
 
 async function readHudName(worker, source, box, cancelled) {
   if (box.x1 - box.x0 < 8 || box.y1 - box.y0 < 4) return undefined;
+  const left = Math.ceil(box.x0), right = Math.floor(box.x1);
+  let textRows = 0;
+  for (let y = Math.ceil(box.y0); y < Math.floor(box.y1) && textRows < 2; y += 1) {
+    let ink = 0;
+    for (let x = left; x < right; x += 1) {
+      const i = (y * source.width + x) * 4;
+      if (Math.min(source.data[i], source.data[i + 1], source.data[i + 2]) >= 150) ink += 1;
+    }
+    // A long horizontal highlight is the frame, not the bright name glyphs.
+    if (ink >= 2 && ink < (right - left) * .45) textRows += 1;
+  }
+  if (textRows < 2) return undefined;
+  let weakReading;
   for (const [mode, options] of [
     ['7', { invert: true, whiteText: true }],
     ['13', { invert: true, whiteText: true, binary: true, threshold: 180 }]
@@ -176,9 +189,10 @@ async function readHudName(worker, source, box, cancelled) {
     await worker.setParameters({ tessedit_pageseg_mode: mode, tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789' });
     const { data } = await worker.recognize(panelImage(source, box, options));
     const name = characterName(data.text.trim().replace(/[ \t]+/g, ''));
-    if (name) return name;
+    if (name && data.confidence > 0) return name;
+    weakReading ??= name;
   }
-  return undefined;
+  return weakReading;
 }
 
 async function readHudIdentity(worker, source, box, cancelled) {

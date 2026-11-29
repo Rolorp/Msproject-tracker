@@ -1,8 +1,8 @@
-import { extractValues, OCR_FIELDS } from './ocr-parser.js?v=0.8.9';
-import { recognizeCharacterImage, recognizeSelectedRegion } from './ocr-image.js?v=0.8.9';
-import { JOBS, validClass } from './jobs.js?v=0.8.9';
-import { reviewGroup } from './ocr-review.js?v=0.8.9';
-import { createOcrWorker } from './ocr-worker.js?v=0.8.9';
+import { extractValues, OCR_FIELDS } from './ocr-parser.js?v=0.8.10';
+import { recognizeCharacterImage, recognizeSelectedRegion } from './ocr-image.js?v=0.8.10';
+import { JOBS, validClass } from './jobs.js?v=0.8.10';
+import { reviewGroup } from './ocr-review.js?v=0.8.10';
+import { createOcrWorker } from './ocr-worker.js?v=0.8.10';
 
 export function setupImageImport(applySessionValues) {
   const dialog = document.getElementById('ocr-dialog');
@@ -238,7 +238,7 @@ export function setupImageImport(applySessionValues) {
       await preview.decode();
       if (selectedFile !== file) return;
       preview.hidden = false;
-      imageInfo.textContent = `Lector v0.8.9 · Foto ${preview.naturalWidth} × ${preview.naturalHeight}`;
+      imageInfo.textContent = `Lector v0.8.10 · Foto ${preview.naturalWidth} × ${preview.naturalHeight}`;
       imageInfo.hidden = false;
       regionButton.disabled = false;
       status.textContent = 'Imagen lista. Pulsa Leer imagen para extraer los valores.';
