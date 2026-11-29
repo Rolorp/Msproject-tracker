@@ -1,9 +1,9 @@
-import { recognizeSessionFrame } from './ocr-image.js?v=0.8.9';
-import { createOcrWorker } from './ocr-worker.js?v=0.8.9';
-import { activeMilliseconds, freshFinishReading, recordLiveProgress } from './session.js?v=0.8.9';
-import { setupCaptureZones } from './screen-zones.js?v=0.8.9';
-import { estimateNextLevel } from './experience.js?v=0.8.9';
-import { CLASSIC_WORLD_LEVEL_CAP } from './classic-world-exp.js?v=0.8.9';
+import { recognizeSessionFrame } from './ocr-image.js?v=0.8.10';
+import { createOcrWorker } from './ocr-worker.js?v=0.8.10';
+import { activeMilliseconds, freshFinishReading, recordLiveProgress } from './session.js?v=0.8.10';
+import { setupCaptureZones } from './screen-zones.js?v=0.8.10';
+import { estimateNextLevel } from './experience.js?v=0.8.10';
+import { CLASSIC_WORLD_LEVEL_CAP } from './classic-world-exp.js?v=0.8.10';
 
 const INTERVAL = 3500;
 const FINAL_BALANCE_INTERVAL = 2500;
