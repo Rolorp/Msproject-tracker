@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#10241f">
   <meta name="description" content="Mide la EXP y los mesos por hora de tus sesiones de MapleStory Classic World.">
   <title>MSproject tracker</title>
-  <link rel="stylesheet" href="styles.css?v=0.8.8">
-  <script type="module" src="app.js?v=0.8.8"></script>
+  <link rel="stylesheet" href="styles.css?v=0.8.9">
+  <script type="module" src="app.js?v=0.8.9"></script>
 </head>
 <body>
   <header class="topbar">
@@ -131,7 +131,7 @@
           <div class="fields">
             <div class="field-row"><label>Nivel final<input name="level" type="number" min="1" step="1" required inputmode="numeric"></label><label>EXP final<input name="exp" type="number" min="0" step="1" required inputmode="numeric"></label></div>
             <div id="level-requirements"></div>
-            <label>Mesos finales<input name="mesos" type="number" min="0" step="1" required inputmode="numeric"></label>
+            <label>Mesos finales<input name="mesos" type="number" min="0" step="1" required inputmode="numeric" aria-describedby="finish-mesos-status"><small id="finish-mesos-status" class="finish-mesos-status" role="status" hidden></small></label>
             <details><summary>Ajustar movimientos y consumibles</summary>
               <p class="form-hint">Las compras pagadas durante la sesión ya están reflejadas en tu saldo. Introduce aquí el valor de consumibles que tenías antes y utilizaste durante la sesión.</p>
               <label>Coste de consumibles del inventario<input name="inventoryCost" type="number" min="0" step="1" value="0" inputmode="numeric"></label>
@@ -142,6 +142,7 @@
           <p id="finish-form-feedback" class="form-hint" role="alert" hidden></p>
           <button class="full" type="submit">Calcular y guardar</button>
           <button id="continue" class="text-button full" type="button">Volver a la sesión en pausa</button>
+          <button id="cancel-session" class="text-button full" type="button">Cancelar sesión sin guardar</button>
         </form>
       </div>
     </section>
@@ -193,6 +194,6 @@
       <button id="ocr-apply" type="submit" disabled>Aplicar datos revisados</button>
     </form>
   </dialog>
-  <footer><span>MSproject tracker · v0.8.8 · Proyecto de fans independiente</span><span>Catálogo de mapas de <a href="https://osmsdataexplorer.com/">OSMS Data Explorer (@ohmi)</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></span></footer>
+  <footer><span>MSproject tracker · v0.8.9 · Proyecto de fans independiente</span><span>Catálogo de mapas de <a href="https://osmsdataexplorer.com/">OSMS Data Explorer (@ohmi)</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></span></footer>
 </body>
 </html>

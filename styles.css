@@ -293,6 +293,11 @@ p {
   color:var(--accent);
 }
 
+.finish-mesos-status {
+  color:var(--accent);
+  font-size:.85rem;
+}
+
 .fields {
   display:grid;
   gap:1rem;
