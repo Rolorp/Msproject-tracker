@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSession, activeMilliseconds, pauseSession, resumeSession, stopSession, finishSession, recordLiveProgress, freshFinishReading, fillSessionDetails } from '../dist/session.js';
+import { estimateNextLevel } from '../dist/experience.js';
 
 const initial = { character: 'Mapler', map: 'Mapa de prueba', level: 30, exp: 200, mesos: 1000 };
 const final = { level: 30, exp: 800, mesos: 2500 };
@@ -46,11 +47,25 @@ test('confirma un nivel nuevo antes de actualizar la tasa con la tabla local', (
   const pending = recordLiveProgress(first, { level: 31, exp: 20 }, session, 71_000);
   assert.equal(pending.exp, first.exp);
   assert.equal(pending.pendingLevel, 31);
+  assert.equal(estimateNextLevel(pending.exp.level, pending.exp.value, pending.exp.rate).level, 31);
   const accepted = recordLiveProgress(pending, { level: 31, exp: 23 }, session, 81_000);
   assert.equal(accepted.exp.level, 31);
   assert.equal(accepted.exp.rate, (95_700 - 200 + 23) / (80_000 / 3_600_000));
+  assert.equal(estimateNextLevel(accepted.exp.level, accepted.exp.value, accepted.exp.rate).level, 32);
   const staleLevel = recordLiveProgress(accepted, { level: 30, exp: 400 }, session, 85_000);
   assert.equal(staleLevel.exp, accepted.exp);
+});
+
+test('estima el siguiente nivel con la EXP absoluta y el ritmo mostrado', () => {
+  const estimate = estimateNextLevel(46, 111_402, 200_000);
+  assert.deepEqual(estimate, { level: 47, remainingExp: 399_018, minutes: 119.7054 });
+  for (const rate of [0, -10, null]) {
+    assert.deepEqual(estimateNextLevel(46, 111_402, rate), { ...estimate, minutes: null });
+  }
+  assert.equal(estimateNextLevel(null, 111_402, 200_000), null);
+  assert.equal(estimateNextLevel(46, undefined, 200_000), null);
+  assert.equal(estimateNextLevel(46, 510_421, 200_000), null);
+  assert.equal(estimateNextLevel(100, 0, 200_000), null);
 });
 
 test('calcula la EXP en vivo y al guardar varios niveles sin requisitos manuales', () => {

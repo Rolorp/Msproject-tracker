@@ -1,8 +1,10 @@
-import { recognizeSessionFrame } from './ocr-image.js?v=0.8.7';
-import { loadMapCatalog } from './map-catalog.js?v=0.8.7';
-import { createOcrWorker } from './ocr-worker.js?v=0.8.7';
-import { freshFinishReading, recordLiveProgress } from './session.js?v=0.8.7';
-import { setupCaptureZones } from './screen-zones.js?v=0.8.7';
+import { recognizeSessionFrame } from './ocr-image.js?v=0.8.8';
+import { loadMapCatalog } from './map-catalog.js?v=0.8.8';
+import { createOcrWorker } from './ocr-worker.js?v=0.8.8';
+import { freshFinishReading, recordLiveProgress } from './session.js?v=0.8.8';
+import { setupCaptureZones } from './screen-zones.js?v=0.8.8';
+import { estimateNextLevel } from './experience.js?v=0.8.8';
+import { CLASSIC_WORLD_LEVEL_CAP } from './classic-world-exp.js?v=0.8.8';
 
 const INTERVAL = 3500;
 const STALE_AFTER = 15000;
@@ -12,6 +14,21 @@ const OCR_IDLE_LIMIT = 20000;
 const OCR_FRAME_LIMIT = 40000;
 const FORMAT = new Intl.NumberFormat('es', { maximumFractionDigits: 2 });
 const TIME = new Intl.DateTimeFormat('es', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+function nextLevelText(exp, rate) {
+  if (exp?.level === CLASSIC_WORLD_LEVEL_CAP) return 'Nivel máximo';
+  const estimate = estimateNextLevel(exp?.level, exp?.value, rate);
+  if (!estimate) return '';
+  const requirement = `EXP necesaria ${FORMAT.format(estimate.remainingExp)}`;
+  if (estimate.minutes === null) return `Calculando ritmo - ${requirement}`;
+
+  const rounded = Math.round(estimate.minutes);
+  const hours = Math.floor(rounded / 60);
+  const minutes = rounded % 60;
+  const duration = estimate.minutes < 1 ? '<1 min' :
+    `~${[hours && `${FORMAT.format(hours)} h`, minutes && `${minutes} min`].filter(Boolean).join(' ')}`;
+  return `Nivel ${estimate.level} en ${duration} - ${requirement}`;
+}
 
 export function setupScreenCapture(getSession, applyValues) {
   const $ = id => document.getElementById(id);
@@ -113,11 +130,17 @@ export function setupScreenCapture(getSession, applyValues) {
     if (tracking) {
       const exp = live.exp;
       const mesos = live.mesos;
+      // Use the same rounded rate for the display and the next-level estimate.
+      const rate = exp?.rate == null ? null : Number(exp.rate.toFixed(2));
       $('screen-exp').textContent = exp ? [
         exp.level ? `Nv. ${exp.level}` : 'Nivel sin confirmar',
         FORMAT.format(exp.value),
-        exp.rate === null ? null : `${FORMAT.format(exp.rate)} EXP/h`
+        rate === null ? null : `${FORMAT.format(rate)} EXP/h`
       ].filter(Boolean).join(' · ') : 'Pendiente';
+      const projection = $('screen-exp-projection');
+      const text = nextLevelText(exp, rate);
+      if (projection.textContent !== text) projection.textContent = text;
+      projection.hidden = !text;
       $('screen-exp-time').textContent = [
         exp && stamp(exp),
         live.pendingLevel && 'Confirmando cambio de nivel',

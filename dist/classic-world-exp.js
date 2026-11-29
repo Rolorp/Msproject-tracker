@@ -2,6 +2,7 @@
 // Source: https://msxp.pages.dev/exp-table (revision 2026-11-27).
 // All 99 requirements verified on 2026-11-28 (UTC).
 // Each entry is the EXP required to advance from the keyed level to the next.
+export const CLASSIC_WORLD_LEVEL_CAP = 100;
 export const EXP_TO_NEXT = {
   1: 15,
   2: 34,

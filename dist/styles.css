@@ -289,6 +289,10 @@ p {
   font-size:.8rem;
 }
 
+.screen-live .screen-projection {
+  color:var(--accent);
+}
+
 .fields {
   display:grid;
   gap:1rem;
