@@ -1,6 +1,6 @@
-import { createOcrWorker } from './ocr-worker.js?v=0.9.2';
-import { panelPixels } from './ocr-pixels.js?v=0.9.2';
-import { PICKUP_WIDTH, PICKUP_HEIGHT, PICKUP_SEARCH_HEIGHT, parsePickupMesos, pickupRows, pickupArrivals, pickupRowBounds, pickupRowSimilarity, pickupStackCandidates } from './pickup-log.js?v=0.9.2';
+import { createOcrWorker } from './ocr-worker.js?v=0.9.3';
+import { panelPixels } from './ocr-pixels.js?v=0.9.3';
+import { PICKUP_WIDTH, PICKUP_HEIGHT, PICKUP_SEARCH_HEIGHT, parsePickupMesos, pickupRows, pickupArrivals, pickupRowBounds, pickupRowSimilarity, pickupStackCandidates } from './pickup-log.js?v=0.9.3';
 
 const SAMPLE_MS = 75;
 const MAX_QUEUE = 24;
@@ -102,8 +102,8 @@ export function setupPickupCapture() {
     for (const slot of change.slots) {
       const newest = slot === rows.length - 1;
       if (run.queue.length >= MAX_QUEUE) {
-        const replace = run.band === undefined && band === run.preferredBand && newest
-          ? run.queue.findIndex(job => job.band !== band) : -1;
+        const replace = run.band === undefined && (band === run.preferredBand || typeof band === 'number') && newest
+          ? run.queue.findIndex(job => job.band !== band && job.band !== run.preferredBand) : -1;
         if (replace < 0) {
           run.warningBands.add(band);
           if (run.band === band) run.incomplete = true;
@@ -144,12 +144,17 @@ export function setupPickupCapture() {
       else {
         if (previousSearch) {
           if (run.band === undefined) {
-            const candidates = pickupStackCandidates(source, previousSearch)
-              .map(top => searchTops.find(previous => Math.abs(previous - top) < 3) ?? top);
-            if (candidates.length) run.preferredBand = `search:${candidates[0]}`;
+            const fixedTops = regions.slice(0, band).map(fixed => (fixed.y0 - region.y0) * height / (region.y1 - region.y0));
+            const candidates = pickupStackCandidates(source, previousSearch).map(top => ({
+              top: searchTops.find(previous => Math.abs(previous - top) < 3) ?? top,
+              fixed: fixedTops.findIndex(known => Math.abs(known - top) < 3)
+            }));
+            const best = candidates[0];
+            if (best) run.preferredBand = best.fixed >= 0 ? best.fixed : `search:${best.top}`;
             // Keep sampling plausible positions while their OCR jobs run.
             // A second notice may arrive before the first confirms the layout.
-            searchTops = [...new Set([...candidates, ...searchTops])].slice(0, 4);
+            const discovered = candidates.filter(candidate => candidate.fixed < 0).map(candidate => candidate.top);
+            searchTops = [...new Set([...discovered, ...searchTops])].slice(0, 4);
           }
           const tops = run.band === undefined ? searchTops : [Number(run.band.slice('search:'.length))];
           for (const top of tops) trackStack(`search:${top}`, source, top, previousSearch);
