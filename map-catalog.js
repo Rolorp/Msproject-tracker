@@ -1,4 +1,4 @@
-import { MAP_LABELS } from './map-labels.js?v=0.9.4';
+import { MAP_LABELS } from './map-labels.js?v=0.9.5';
 
 function mapKey(text) {
   return text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -38,6 +38,24 @@ function mapQualifier(text) {
   return [...tokens, ...rooms].join('|');
 }
 
+function matchesMapPrefix(key, candidate) {
+  const read = key.split(' ');
+  const full = candidate.split(' ');
+  if (key.length < 12 || read.length < 3 || read.length > full.length ||
+      key.length < candidate.length * .45 || key.length >= candidate.length) return false;
+  const last = read.at(-1);
+  if (last.length < 2 || !full[read.length - 1].startsWith(last)) return false;
+  // Truncated text is only useful when the visible words and the last word's
+  // beginning agree. A shared prefix across catalog entries stays ambiguous.
+  let errors = 0;
+  for (const [i, word] of read.slice(0, -1).entries()) {
+    const distance = editDistance(word, full[i]);
+    if (distance > (word.length >= 4 ? 2 : 1)) return false;
+    errors += distance;
+  }
+  return errors <= 3;
+}
+
 function approximateMapLabel(names, labels) {
   if (names.length < 2) return undefined;
   const street = mapKey(names.at(-2));
@@ -50,6 +68,7 @@ function approximateMapLabel(names, labels) {
   let closest = limit + 1;
   let result;
   let matchedStreet;
+  const prefixes = new Set();
   for (const label of labels.values()) {
     if (!label?.includes(' · ')) continue;
     const [canonicalStreet, canonicalName] = label.split(' · ');
@@ -59,13 +78,15 @@ function approximateMapLabel(names, labels) {
     matchedStreet = streetKey;
 
     const canonicalKey = mapKey(canonicalName);
-    if (Math.abs(key.length - canonicalKey.length) > limit || qualifier !== mapQualifier(canonicalName)) continue;
+    if (qualifier !== mapQualifier(canonicalName)) continue;
+    if (matchesMapPrefix(key, canonicalKey)) prefixes.add(label);
+    if (Math.abs(key.length - canonicalKey.length) > limit) continue;
     const distance = editDistance(key, canonicalKey);
     if (distance > limit || distance > closest) continue;
     result = distance < closest ? label : undefined;
     closest = distance;
   }
-  return result;
+  return closest <= limit ? result : prefixes.size === 1 ? prefixes.values().next().value : undefined;
 }
 
 export function canonicalMapLabel(names, labels = catalog) {

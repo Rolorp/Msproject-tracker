@@ -1,11 +1,11 @@
-import { recognizeSessionFrame } from './ocr-image.js?v=0.9.4';
-import { createOcrWorker } from './ocr-worker.js?v=0.9.4';
-import { activeMilliseconds, freshFinishReading, recordLiveProgress, sameCharacterName } from './session.js?v=0.9.4';
-import { setupCaptureZones } from './screen-zones.js?v=0.9.4';
-import { estimateNextLevel } from './experience.js?v=0.9.4';
-import { CLASSIC_WORLD_LEVEL_CAP } from './classic-world-exp.js?v=0.9.4';
-import { pickupRegions } from './pickup-log.js?v=0.9.4';
-import { setupPickupCapture } from './pickup-capture.js?v=0.9.4';
+import { recognizeSessionFrame } from './ocr-image.js?v=0.9.5';
+import { createOcrWorker } from './ocr-worker.js?v=0.9.5';
+import { activeMilliseconds, freshFinishReading, recordLiveProgress, sameCharacterName } from './session.js?v=0.9.5';
+import { setupCaptureZones } from './screen-zones.js?v=0.9.5';
+import { estimateNextLevel } from './experience.js?v=0.9.5';
+import { CLASSIC_WORLD_LEVEL_CAP } from './classic-world-exp.js?v=0.9.5';
+import { pickupRegions } from './pickup-log.js?v=0.9.5';
+import { setupPickupCapture } from './pickup-capture.js?v=0.9.5';
 
 const INTERVAL = 3500;
 const FINAL_BALANCE_INTERVAL = 2500;
@@ -306,7 +306,11 @@ export function setupScreenCapture(getSession, applyValues) {
       }
 
       const zones = captureZones.forFrame(frame, canvas.captureResolution);
-      const nativeBounds = pickupRegions(frame, zones.pickups)
+      const sameResolution = current.pickupResolution === canvas.captureResolution;
+      const previousBounds = sameResolution && !current.pickupMarked ? current.pickupFrameRegions : undefined;
+      current.pickupFrameRegions = pickupRegions(frame, zones.pickups, previousBounds);
+      current.pickupMarked = !!zones.pickups;
+      const nativeBounds = current.pickupFrameRegions
         .map(({ x0, x1, y0, y1, search }) => ({ x0: x0 / scale, x1: x1 / scale, y0: y0 / scale, y1: y1 / scale, search }));
       if (current.pickupResolution !== canvas.captureResolution || current.pickupRegions?.length !== nativeBounds.length || nativeBounds.some((bounds, index) =>
         bounds.search !== current.pickupRegions[index].search ||
@@ -367,7 +371,7 @@ export function setupScreenCapture(getSession, applyValues) {
                 applyValues(display);
               }
               refresh();
-            }, { balanceOnly, scanInventoryLabels: !balanceOnly || current.finalBalanceAttempts % 3 === 0, readMap,
+            }, { balanceOnly, scanInventoryLabels: balanceOnly ? current.finalBalanceAttempts % 3 === 0 : forReview || force, readMap,
               previousBalanceBox: current.balanceHint?.resolution === canvas.captureResolution ? current.balanceHint.box : undefined }),
           deadline
         ]);
