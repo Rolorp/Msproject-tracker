@@ -1,11 +1,11 @@
-import { recognizeSessionFrame } from './ocr-image.js?v=0.9.5';
-import { createOcrWorker } from './ocr-worker.js?v=0.9.5';
-import { activeMilliseconds, freshFinishReading, recordLiveProgress, sameCharacterName } from './session.js?v=0.9.5';
-import { setupCaptureZones } from './screen-zones.js?v=0.9.5';
-import { estimateNextLevel } from './experience.js?v=0.9.5';
-import { CLASSIC_WORLD_LEVEL_CAP } from './classic-world-exp.js?v=0.9.5';
-import { pickupRegions } from './pickup-log.js?v=0.9.5';
-import { setupPickupCapture } from './pickup-capture.js?v=0.9.5';
+import { recognizeSessionFrame } from './ocr-image.js?v=0.9.6';
+import { createOcrWorker } from './ocr-worker.js?v=0.9.6';
+import { activeMilliseconds, freshFinishReading, recordLiveProgress, sameCharacterName } from './session.js?v=0.9.6';
+import { setupCaptureZones } from './screen-zones.js?v=0.9.6';
+import { estimateNextLevel } from './experience.js?v=0.9.6';
+import { CLASSIC_WORLD_LEVEL_CAP } from './classic-world-exp.js?v=0.9.6';
+import { pickupRegions } from './pickup-log.js?v=0.9.6';
+import { setupPickupCapture } from './pickup-capture.js?v=0.9.6';
 
 const INTERVAL = 3500;
 const FINAL_BALANCE_INTERVAL = 2500;
@@ -191,9 +191,10 @@ export function setupScreenCapture(getSession, applyValues) {
       const pickupRate = pickedUp?.count && !warmingUp ? ` · ${FORMAT.format(pickedUp.total / hours)} mesos/h` : '';
       $('screen-pickups').textContent = pickedUp?.count ? `${FORMAT.format(pickedUp.total)}${pickupRate}` : 'Sin avisos de mesos detectados';
       $('screen-pickups-status').textContent = session.status === 'paused' ? 'En pausa' : !connection
-        ? 'Comparte la ventana para leer los avisos.' : pickedUp?.incomplete || pickedUp?.lastFrameAt && Date.now() - pickedUp.lastFrameAt > 1000
-          ? 'Lectura parcial · algunos avisos pueden faltar' : pickedUp?.located
-            ? 'Leyendo los avisos de recogida' : 'Esperando un aviso de recogida';
+        ? 'Comparte la ventana para leer los avisos.' : !pickedUp?.lastFrameAt || Date.now() - pickedUp.lastFrameAt > 2500
+          ? 'Esperando fotogramas de la ventana' : pickedUp.incomplete
+            ? 'Vídeo recibido · recuento parcial' : pickedUp.located
+              ? 'Leyendo los avisos de recogida' : 'Vídeo recibido · buscando avisos de recogida';
     }
   }
 

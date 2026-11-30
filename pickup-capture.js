@@ -1,9 +1,11 @@
-import { createOcrWorker } from './ocr-worker.js?v=0.9.5';
-import { panelPixels } from './ocr-pixels.js?v=0.9.5';
-import { PICKUP_WIDTH, PICKUP_HEIGHT, PICKUP_SEARCH_HEIGHT, parsePickupMesos, pickupRows, pickupArrivals, pickupRowBounds, pickupRowSimilarity, pickupStackCandidates } from './pickup-log.js?v=0.9.5';
+import { createOcrWorker } from './ocr-worker.js?v=0.9.6';
+import { panelPixels } from './ocr-pixels.js?v=0.9.6';
+import { PICKUP_WIDTH, PICKUP_HEIGHT, PICKUP_SEARCH_HEIGHT, parsePickupMesos, pickupRows, pickupArrivals, pickupRowBounds, pickupRowSimilarity, pickupStackCandidates } from './pickup-log.js?v=0.9.6';
 
 const SAMPLE_MS = 75;
 const MAX_QUEUE = 24;
+const GAP_WARNING_MS = 750;
+const MAX_FRAME_GAP_MS = 5000;
 const RECOVER_MS = 5000;
 
 export function pickupTextImage(source, slot, highContrast = false, top = 0) {
@@ -43,10 +45,12 @@ export function setupPickupCapture() {
   async function readQueue() {
     while (run?.queue.length) {
       const owner = run;
-      const priority = owner.band === undefined ? owner.queue.findIndex(job => job.band === owner.preferredBand && job.newest) : -1;
+      const activeLayout = owner.queue[0].layout;
+      const priority = activeLayout.band === undefined ? owner.queue.findIndex(job =>
+        job.layout === activeLayout && job.band === activeLayout.preferredBand && job.newest) : -1;
       const [job] = owner.queue.splice(Math.max(0, priority), 1);
       const { source, slot, band, top, layout } = job;
-      if (layout !== owner.layout || owner.band !== undefined && band !== owner.band) continue;
+      if (layout.band !== undefined && band !== layout.band) continue;
       try {
         worker ??= await createOcrWorker();
         await worker.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: '' });
@@ -61,16 +65,16 @@ export function setupPickupCapture() {
           anchor ||= /^you\s+received\s+exp\s*\(\+\d+[,.\d]*\)/i.test(data.text.trim());
           unreadable = amount === undefined && /mes[o0]/i.test(data.text);
         }
-        if (run !== owner || owner.layout !== layout) continue;
-        if (unreadable) owner.warningBands.add(band);
+        if (run !== owner) continue;
+        if (unreadable) layout.warningBands.add(band);
         if (amount !== undefined) {
-          if (owner.band === undefined) {
-            owner.band = band;
-            owner.queue = owner.queue.filter(queued => queued.band === band);
+          if (layout.band === undefined) {
+            layout.band = band;
+            owner.queue = owner.queue.filter(queued => queued.layout !== layout || queued.band === band);
           }
         }
-        if (amount !== undefined || (anchor && owner.band === band)) owner.lastNoticeAt = Date.now();
-        if (owner.warningBands.has(owner.band)) owner.incomplete = true;
+        if (amount !== undefined || (anchor && layout.band === band)) layout.lastNoticeAt = Date.now();
+        if (layout.warningBands.has(layout.band)) owner.incomplete = true;
         if (amount !== undefined && Number.isSafeInteger(owner.total + amount)) {
           owner.total += amount;
           owner.count += 1;
@@ -84,6 +88,7 @@ export function setupPickupCapture() {
   }
 
   function trackStack(band, source, top = 0, previousSource, fresh = false) {
+    const layout = run.layout;
     const rows = pickupRows(source, top);
     const old = previousSource ? pickupRows(previousSource, top) : previous[band];
     previous[band] = rows;
@@ -96,8 +101,8 @@ export function setupPickupCapture() {
       change.slots.push(last);
     }
     if (change.uncertain) {
-      run.warningBands.add(band);
-      if (run.band === band) run.incomplete = true;
+      layout.warningBands.add(band);
+      if (layout.band === band) run.incomplete = true;
     }
     const visibleJobs = change.uncertain ? [] : (tracked[band] ?? []).slice(change.shift);
     const now = run.lastFrameAt;
@@ -110,17 +115,17 @@ export function setupPickupCapture() {
     for (const slot of change.slots) {
       const newest = slot === last;
       if (run.queue.length >= MAX_QUEUE) {
-        const replace = run.band === undefined && (band === run.preferredBand || typeof band === 'number') && newest
-          ? run.queue.findIndex(job => job.band !== band && job.band !== run.preferredBand) : -1;
+        const replace = layout.band === undefined && (band === layout.preferredBand || typeof band === 'number') && newest
+          ? run.queue.findIndex(job => job.layout === layout && job.band !== band && job.band !== layout.preferredBand) : -1;
         if (replace < 0) {
-          run.warningBands.add(band);
-          if (run.band === band) run.incomplete = true;
+          layout.warningBands.add(band);
+          if (layout.band === band) run.incomplete = true;
           continue;
         }
         const [removed] = run.queue.splice(replace, 1);
-        run.warningBands.add(removed.band);
+        layout.warningBands.add(removed.band);
       }
-      const job = { source, slot, band, top, newest, at: now, layout: run.layout };
+      const job = { source, slot, band, top, newest, at: now, layout };
       visibleJobs[slot] = job;
       run.queue.push(job);
     }
@@ -131,16 +136,20 @@ export function setupPickupCapture() {
         video.videoWidth !== feedWidth || video.videoHeight !== feedHeight) return;
     lastVideoTime = video.currentTime;
     const now = Date.now();
-    if (run.band !== undefined && now - run.lastNoticeAt > RECOVER_MS && !run.queue.length && !processing) {
-      run.band = undefined;
-      run.preferredBand = undefined;
+    const layout = run.layout;
+    if (layout.band !== undefined && now - layout.lastNoticeAt > RECOVER_MS && !run.queue.length && !processing) {
+      layout.band = undefined;
+      layout.preferredBand = undefined;
       previousSearch = undefined;
       searchTops = [];
       previous = [];
       tracked = [];
     }
-    if (run.lastFrameAt && now - run.lastFrameAt > 750) {
-      run.incomplete = true;
+    const gap = run.lastFrameAt ? now - run.lastFrameAt : 0;
+    if (gap > GAP_WARNING_MS) run.incomplete = true;
+    // Slow delivery can still show the same notices in a later frame. Keep
+    // their positions through short gaps so every slow frame isn't a baseline.
+    if (gap > MAX_FRAME_GAP_MS) {
       previous = [];
       tracked = [];
       previousSearch = undefined;
@@ -150,7 +159,7 @@ export function setupPickupCapture() {
 
     for (const [band, region] of regions.entries()) {
       const searching = region.search;
-      if (run.band !== undefined && (searching ? typeof run.band !== 'string' : band !== run.band)) continue;
+      if (layout.band !== undefined && (searching ? typeof layout.band !== 'string' : band !== layout.band)) continue;
       if (region.x1 > video.videoWidth + 1 || region.y1 > video.videoHeight + 1) continue;
       const height = searching ? PICKUP_SEARCH_HEIGHT : PICKUP_HEIGHT;
       if (canvas.height !== height) canvas.height = height;
@@ -160,21 +169,21 @@ export function setupPickupCapture() {
       else {
         if (previousSearch) {
           let fresh = [];
-          if (run.band === undefined) {
+          if (layout.band === undefined) {
             const fixedTops = regions.slice(0, band).map(fixed => (fixed.y0 - region.y0) * height / (region.y1 - region.y0));
             const candidates = pickupStackCandidates(source, previousSearch).map(top => ({
               top: searchTops.find(previous => Math.abs(previous - top) < 3) ?? top,
               fixed: fixedTops.findIndex(known => Math.abs(known - top) < 3)
             }));
             const best = candidates[0];
-            if (best) run.preferredBand = best.fixed >= 0 ? best.fixed : `search:${best.top}`;
+            if (best) layout.preferredBand = best.fixed >= 0 ? best.fixed : `search:${best.top}`;
             // Keep sampling plausible positions while their OCR jobs run.
             // A second notice may arrive before the first confirms the layout.
             const discovered = candidates.filter(candidate => candidate.fixed < 0).map(candidate => candidate.top);
             fresh = discovered;
             searchTops = [...new Set([...discovered, ...searchTops])].slice(0, 4);
           }
-          const tops = run.band === undefined ? searchTops : [Number(run.band.slice('search:'.length))];
+          const tops = layout.band === undefined ? searchTops : [Number(layout.band.slice('search:'.length))];
           for (const top of tops) trackStack(`search:${top}`, source, top, previousSearch, fresh.includes(top));
         }
         previousSearch = source;
@@ -191,7 +200,7 @@ export function setupPickupCapture() {
   function sync(session, nextVideo, nextRegions) {
     if (run?.id !== session?.id) {
       if (run) run.queue.length = 0;
-      run = session ? { id: session.id, total: 0, count: 0, incomplete: false, queue: [], layout: 0, warningBands: new Set() } : null;
+      run = session ? { id: session.id, total: 0, count: 0, incomplete: false, queue: [], layout: { warningBands: new Set() } } : null;
       previous = [];
       tracked = [];
       previousSearch = undefined;
@@ -209,11 +218,9 @@ export function setupPickupCapture() {
     timer = undefined;
     video = feed;
     if (running && run && nextRegions && regions && nextRegions !== regions) {
-      run.layout += 1;
-      run.queue.length = 0;
-      run.band = undefined;
-      run.preferredBand = undefined;
-      run.warningBands.clear();
+      // Existing jobs own their captured pixels. Finish them while the new
+      // crop establishes a fresh baseline with the still-visible notices.
+      run.layout = { warningBands: new Set() };
     }
     regions = nextRegions;
     previous = [];
@@ -240,7 +247,7 @@ export function setupPickupCapture() {
   function snapshot(id) {
     if (run?.id !== id || (!run.lastFrameAt && !run.count)) return null;
     return { total: run.total, count: run.count, incomplete: run.incomplete,
-      lastFrameAt: run.lastFrameAt, located: run.band !== undefined || run.count > 0 };
+      lastFrameAt: run.lastFrameAt, located: run.layout.band !== undefined || run.count > 0 };
   }
 
   async function finish(id) {
