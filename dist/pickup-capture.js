@@ -1,6 +1,6 @@
-import { createOcrWorker } from './ocr-worker.js?v=0.9.3';
-import { panelPixels } from './ocr-pixels.js?v=0.9.3';
-import { PICKUP_WIDTH, PICKUP_HEIGHT, PICKUP_SEARCH_HEIGHT, parsePickupMesos, pickupRows, pickupArrivals, pickupRowBounds, pickupRowSimilarity, pickupStackCandidates } from './pickup-log.js?v=0.9.3';
+import { createOcrWorker } from './ocr-worker.js?v=0.9.4';
+import { panelPixels } from './ocr-pixels.js?v=0.9.4';
+import { PICKUP_WIDTH, PICKUP_HEIGHT, PICKUP_SEARCH_HEIGHT, parsePickupMesos, pickupRows, pickupArrivals, pickupRowBounds, pickupRowSimilarity, pickupStackCandidates } from './pickup-log.js?v=0.9.4';
 
 const SAMPLE_MS = 75;
 const MAX_QUEUE = 24;

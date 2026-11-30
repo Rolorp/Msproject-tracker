@@ -43,7 +43,7 @@ test('lee la EXP de la barra aunque HP y MP queden tapados', async () => {
       reading => { hudReading = reading; });
     assert.equal(result.exp, 206845);
     assert.equal(result.expSource, 'hud');
-    assert.equal(result.inventory, 'missing');
+    assert.equal(result.inventory, 'deferred');
     assert.equal(hudReading.exp, result.exp);
     assert.equal(hudReading.inventory, 'pending');
   } finally {
@@ -184,9 +184,11 @@ test('elimina el fragmento del icono del minimapa y conserva el nombre y el áre
     const source = { width, height, data };
     const reading = await recognizeSessionFrame(worker, source, () => false, true, false);
     assert.equal(reading.map, 'Kerning City Subway · Line 1 <Area 2>');
+    assert.equal(reading.mapConfirmed, true);
     mapText = 'B-3 Area\nLine 1 <Area 2>';
-    const clean = await recognizeSessionFrame(worker, source, () => false, true, false);
+    const clean = await recognizeSessionFrame(worker, source, () => false, false, false, {}, undefined, { readMap: true });
     assert.equal(clean.map, 'B-3 Area · Line 1 <Area 2>');
+    assert.equal(clean.mapConfirmed, false);
     const moved = new Uint8ClampedArray(data.length);
     for (let y = 7; y < 60; y += 1) {
       for (let x = 5; x < 220; x += 1) {
@@ -200,6 +202,7 @@ test('elimina el fragmento del icono del minimapa y conserva el nombre y el áre
     mapText = 'Victoria Road\nKerning City';
     const visual = await recognizeSessionFrame(worker, { ...source, data: moved }, () => false, true, false);
     assert.equal(visual.map, 'Victoria Road · Kerning City');
+    assert.equal(visual.mapConfirmed, true);
   } finally {
     if (previous === undefined) delete globalThis.document;
     else globalThis.document = previous;
@@ -233,6 +236,42 @@ test('el catálogo elimina el prefijo del icono cuando coinciden calle y mapa', 
   assert.equal(canonicalMapLabel(['Victoria Road', 'Bright Coost'], similar), 'Victoria Road · Bright Coast');
   assert.equal(canonicalMapLabel(['Victoria Road', 'Bright Boast'], similar), undefined);
   assert.equal(canonicalMapLabel(['Dungeon', 'Ant Tunel III'], similar), undefined);
+});
+
+test('lee 267,790 con espacio en el OCR y vuelve a localizar la casilla si se mueve', async () => {
+  const previous = globalThis.document;
+  globalThis.document = { createElement: () => new PixelCanvas() };
+  let amount = '267, 790';
+  const worker = {
+    setParameters: async () => {},
+    recognize: async canvas => {
+      const words = amount.includes(',') ? ['267,', '790'] : [amount];
+      const data = { text: amount, confidence: 94, blocks: [{ paragraphs: [{ lines: [{
+        words: words.map((text, index) => ({ text, bbox: {
+          x0: canvas.width - 105 + index * 41, x1: canvas.width - 54 + index * 41, y0: 20, y1: 78
+        } }))
+      }] }] }] };
+      return { data };
+    }
+  };
+  try {
+    const first = await recognizeSessionFrame(worker, panelImage(), () => false, false, true, {}, undefined, { balanceOnly: true });
+    assert.equal(first.mesos, 267790);
+    assert.equal(first.inventory, 'read');
+    amount = '0';
+    const moved = await recognizeSessionFrame(worker, panelImage({ offset: 300 }), () => false, false, false, {}, undefined,
+      { balanceOnly: true, previousBalanceBox: first.balanceBox });
+    assert.equal(moved.mesos, 0);
+    assert.ok(moved.balanceBox.x0 > first.balanceBox.x0 + 200);
+    const blank = { width: 1000, height: 800, data: new Uint8ClampedArray(1000 * 800 * 4) };
+    const closed = await recognizeSessionFrame(worker, blank, () => false, false, false, {}, undefined,
+      { balanceOnly: true, previousBalanceBox: moved.balanceBox });
+    assert.equal(closed.mesos, undefined);
+    assert.equal(closed.inventory, 'missing');
+  } finally {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  }
 });
 
 test('entrega los mesos y el personaje mientras sigue leyendo el minimapa', async () => {

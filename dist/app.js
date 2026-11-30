@@ -1,11 +1,11 @@
-import { createSession, activeMilliseconds, pauseSession, resumeSession, stopSession, finishSession, fillSessionDetails, MAX_LEVELS_PER_SESSION } from './session.js?v=0.9.3';
-import { experienceToNext } from './experience.js?v=0.9.3';
-import { saveProfile } from './profile.js?v=0.9.3';
-import { emptyState, restoreState } from './state.js?v=0.9.3';
-import { setupImageImport } from './ocr.js?v=0.9.3';
-import { setupScreenCapture } from './screen-capture.js?v=0.9.3';
-import { ATTRIBUTES, CHARACTER_FIELDS, COMBAT_FIELDS, PROGRESS_FIELDS } from './character-fields.js?v=0.9.3';
-import { JOBS, profileClass, classLabel, validClass } from './jobs.js?v=0.9.3';
+import { createSession, activeMilliseconds, pauseSession, resumeSession, stopSession, finishSession, fillSessionDetails, sameCharacterName, MAX_LEVELS_PER_SESSION } from './session.js?v=0.9.4';
+import { experienceToNext } from './experience.js?v=0.9.4';
+import { saveProfile } from './profile.js?v=0.9.4';
+import { emptyState, restoreState } from './state.js?v=0.9.4';
+import { setupImageImport } from './ocr.js?v=0.9.4';
+import { setupScreenCapture } from './screen-capture.js?v=0.9.4';
+import { ATTRIBUTES, CHARACTER_FIELDS, COMBAT_FIELDS, PROGRESS_FIELDS } from './character-fields.js?v=0.9.4';
+import { JOBS, profileClass, classLabel, validClass } from './jobs.js?v=0.9.4';
 
 const STORAGE_KEY = 'msproject-tracker.v1';
 const $ = id => document.getElementById(id);
@@ -255,14 +255,14 @@ function applyScreenValues(values) {
   const session = state.current;
   const form = $(session ? 'finish-form' : 'start-form');
   const expectedName = session?.character || (form.elements.character?.readOnly ? form.elements.character.value : '');
-  const normalized = name => name.toLowerCase().replace(/[il1]/g, 'i');
-  if (expectedName && values.name && normalized(values.name) !== normalized(expectedName)) {
+  if (expectedName && values.name && !sameCharacterName(values.name, expectedName)) {
     return 'El personaje leído es distinto del que figura en la sesión. Revisa la ventana compartida.';
   }
-  if (session && fillSessionDetails(session, values) !== session) {
+  const sessionDetails = values.mapConfirmed === false ? { ...values, map: undefined } : values;
+  if (session && fillSessionDetails(session, sessionDetails) !== session) {
     updateState(current => {
       if (current.current?.id !== session.id) return current;
-      const enriched = fillSessionDetails(current.current, values);
+      const enriched = fillSessionDetails(current.current, sessionDetails);
       return enriched !== current.current ? { ...current, current: enriched } : current;
     });
   }

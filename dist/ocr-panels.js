@@ -82,7 +82,7 @@ function valueRegions(column, rows, labels, kinds = {}, valueWidth = 1.85) {
   }));
 }
 
-function framedBox(image, area, minimumWidth, minimumHeight, maximumHeight, darkness = 135) {
+function framedBox(image, area, minimumWidth, minimumHeight, maximumHeight, darkness = 135, wallet = false) {
   const { data, width, height } = image;
   const lines = [];
   for (let y = Math.max(1, Math.floor(area.y0)); y < Math.min(height - 1, area.y1); y += 1) {
@@ -122,21 +122,23 @@ function framedBox(image, area, minimumWidth, minimumHeight, maximumHeight, dark
       if (darkRight) rightEdge += 1;
     }
     if (leftEdge / (h - 4) < .5 || rightEdge / (h - 4) < .5) continue;
-    const box = { x0: Math.max(top.x0, bottom.x0) + 2, x1: Math.min(top.x1, bottom.x1) - 2, y0: top.y + 3, y1: bottom.y - 3 };
+    const margin = wallet ? Math.min(3, Math.max(1, Math.round(h * .11))) : 3;
+    const box = { x0: Math.max(top.x0, bottom.x0) + 2, x1: Math.min(top.x1, bottom.x1) - 2, y0: top.y + margin, y1: bottom.y - margin };
     const score = (box.x1 - box.x0) * (box.y1 - box.y0);
     if (!best || score > best.score) best = { ...box, score };
   }
   return best;
 }
 
-function balanceRegion(image, mask, coins, smallCoins) {
+function balanceRegions(image, mask, coins, smallCoins) {
   const { data, width, height } = image;
-  let best = null, fallback = null;
+  const candidates = [], fallback = [];
   for (const coin of coins) {
     const h = coin.height;
     if (coin.width / h < .6 || coin.width / h > 1.8 || coin.fill < (smallCoins ? .52 : .65) || h > Math.min(width, height) * .05) continue;
     const area = { x0: coin.x1 - h, x1: coin.x1 + h * 22, y0: coin.y0 - h, y1: coin.y1 + h };
-    const frame = framedBox(image, area, h * 7, h * .7, h * 2) ?? framedBox(image, area, h * 7, h * .7, h * 2, 165);
+    const frame = framedBox(image, area, h * 7, h * .7, h * 2, 135, smallCoins) ??
+      framedBox(image, area, h * 7, h * .7, h * 2, 165, smallCoins);
     if (frame && frame.x0 >= coin.x1 - h * .15 && frame.x0 < coin.x1 + h * 3) {
       let blue = 0, count = 0;
       for (let y = frame.y0; y < frame.y1; y += 1) for (let x = frame.x1 + 5; x < Math.min(width, frame.x1 + h * 3); x += 1) {
@@ -144,7 +146,7 @@ function balanceRegion(image, mask, coins, smallCoins) {
         if (mask[y * width + x] & BLUE) blue += 1;
       }
       if (count && blue / count > .2) {
-        if (!best || frame.x1 - frame.x0 > best.x1 - best.x0) best = { ...frame, label: 'MESOS', kind: 'number' };
+        candidates.push({ ...frame, label: 'MESOS', kind: 'number' });
         continue;
       }
     }
@@ -204,22 +206,21 @@ function balanceRegion(image, mask, coins, smallCoins) {
     }
     if (sampled && blue / sampled > .2) {
       const candidate = { label: 'MESOS', kind: 'number', x0: start, x1: end, y0: top - h * .15, y1: bottom + h * .15 };
-      if (centered) {
-        if (!fallback || end - start > fallback.x1 - fallback.x0) fallback = candidate;
-      } else if (!best || end - start > best.x1 - best.x0) best = candidate;
+      (centered ? fallback : candidates).push(candidate);
     }
   }
-  return best ?? fallback;
+  const widest = (a, b) => (b.x1 - b.x0) - (a.x1 - a.x0);
+  return [...candidates.sort(widest), ...fallback.sort(widest)];
 }
 
-export function detectPanelRegions(image, balanceOnly = false, { smallCoins = false } = {}) {
+export function detectPanelRegions(image, balanceOnly = false, { smallCoins = false, skipBalance = false, allBalances = false } = {}) {
   const { width, height } = image;
   const mask = colorMask(image);
   const visited = new Uint8Array(mask.length);
   const queue = new Int32Array(mask.length);
-  const coins = components(mask, YELLOW, width, height, visited, queue, smallCoins ? 4 : undefined);
-  const balance = balanceRegion(image, mask, coins, smallCoins);
-  if (balanceOnly) return balance ? clipRegions([balance], width, height) : [];
+  const balances = skipBalance ? [] : balanceRegions(image, mask,
+    components(mask, YELLOW, width, height, visited, queue, smallCoins ? 4 : undefined), smallCoins);
+  if (balanceOnly) return clipRegions(allBalances ? balances : balances.slice(0, 1), width, height);
   const greens = components(mask, GREEN, width, height, visited, queue);
   const blues = components(mask, BLUE, width, height, visited, queue);
   let character = null;
@@ -258,7 +259,7 @@ export function detectPanelRegions(image, balanceOnly = false, { smallCoins = fa
     for (const rows of groups) if (!combat || column.width > combat.column.width) combat = { column, rows };
   }
   if (combat) regions.push(...valueRegions(combat.column, combat.rows, ['ATTACK', 'WEAPON DEF', 'MAGIC', 'MAGIC DEF', 'ACCURACY', 'EVASION', 'CRIT RATE', 'CRIT DAMAGE', 'SPEED', 'JUMP'], {}, 1.6));
-  if (balance) regions.push(balance);
+  if (balances.length) regions.push(balances[0]);
   return clipRegions(regions, width, height);
 }
 
@@ -267,6 +268,11 @@ export function detectPanelRegions(image, balanceOnly = false, { smallCoins = fa
 export function hudIdentityBox(height, hpX, gap, top) {
   return { x0: Math.max(0, hpX - gap * 1.28), x1: hpX - gap * .07,
     y0: Math.max(0, top - gap * .19), y1: Math.min(height, top + gap * .14), split: top - gap * .025 };
+}
+
+export function hudLevelBox(height, hpX, gap, top) {
+  return { x0: Math.max(0, hpX - gap * 2.12), x1: Math.max(0, hpX - gap * .72),
+    y0: Math.max(0, top - gap * .10), y1: Math.min(height, top + gap * .11) };
 }
 
 export function minimapHeaderRegions({ data, width, height }) {
@@ -346,8 +352,7 @@ export function hudGaugeRegions({ data, width, height }, startRatio = .87) {
         fillPercent: fill && Math.min(100, fill.width * 100 / (gap * 1.06)),
         exp: { x0: Math.max(0, mp.x + gap * .94), x1: Math.min(width, mp.x + gap * 2.08),
           y0: Math.max(0, top - gap * .145), y1: top - gap * .025 },
-        level: { x0: Math.max(0, hp.x - gap * 2.12), x1: Math.max(0, hp.x - gap * .72),
-          y0: Math.max(0, top - gap * .10), y1: Math.min(height, top + gap * .11) }
+        level: hudLevelBox(height, hp.x, gap, top)
       };
     }
   }
@@ -426,7 +431,8 @@ export function inventoryFooterRegions(image) {
     const h = candidate.y1 - candidate.y0;
     const area = { x0: candidate.x1 - h * 22, x1: candidate.x1 + h * .5,
       y0: candidate.y0 - h * .55, y1: candidate.y1 + h * .55 };
-    const frame = framedBox(image, area, h * 6, h * .7, h * 1.8) ?? framedBox(image, area, h * 6, h * .7, h * 1.8, 165);
+    const frame = framedBox(image, area, h * 6, h * .7, h * 1.8, 135, true) ??
+      framedBox(image, area, h * 6, h * .7, h * 1.8, 165, true);
     if (!frame || Math.abs(frame.x1 - candidate.x1) > h * 1.6) return candidate;
     const fieldHeight = frame.y1 - frame.y0;
     return { ...frame, label: 'MESOS', labelBox: {

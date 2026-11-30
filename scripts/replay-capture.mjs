@@ -1,0 +1,184 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { server } from '../server.mjs';
+
+const profile = await mkdtemp(join(tmpdir(), 'msproject-replay-'));
+server.listen(0, '127.0.0.1');
+await once(server, 'listening');
+const page = `http://127.0.0.1:${server.address().port}/`;
+const executable = process.env.CHROME_PATH || '/usr/bin/chromium';
+const args = process.env.CHROME_ARGS?.split(' ').filter(Boolean) || [];
+const browser = spawn(executable, ['--headless', '--disable-gpu', '--disable-background-networking',
+  '--remote-debugging-port=0', `--user-data-dir=${profile}`, ...args, page], { stdio: 'ignore' });
+let startupError;
+browser.on('error', error => { startupError = error; });
+let socket;
+
+async function waitFor(operation, label, timeout = 30000) {
+  const end = performance.now() + timeout;
+  do {
+    const result = await operation();
+    if (result) return result;
+    await delay(120);
+  } while (performance.now() < end);
+  throw new Error(`Tiempo agotado: ${label}`);
+}
+
+function syntheticCapture(hud, inventory) {
+  const canvas = document.createElement('canvas');
+  const context = canvas.getContext('2d');
+  let heartbeat;
+  window.renderReplay = ({ width, height, windowed, walletX, amount }) => {
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    const scale = Math.min(width / hud.width, height / hud.height) * (windowed ? .78 : 1);
+    const x = windowed ? Math.round(width * .045) : 0;
+    const y = windowed ? Math.round(height * .105) : 0;
+    context.fillStyle = '#25262a';
+    context.fillRect(0, 0, width, height);
+    context.save();
+    context.translate(x, y);
+    context.scale(scale, scale);
+    context.drawImage(hud, 0, 0);
+    if (amount !== undefined) {
+      context.drawImage(inventory, walletX, 160);
+      context.textAlign = 'right';
+      context.font = '11px DejaVu Sans, sans-serif';
+      context.fillStyle = '#1d1f22';
+      context.fillText(amount, walletX + 155, 422);
+    }
+    context.restore();
+  };
+  const device = Object.getPrototypeOf(navigator.mediaDevices);
+  device.getDisplayMedia = async () => {
+    clearInterval(heartbeat);
+    let frame = 0;
+    heartbeat = setInterval(() => {
+      context.fillStyle = frame++ % 2 ? '#252629' : '#25262a';
+      context.fillRect(0, 0, 2, 2);
+    }, 65);
+    return canvas.captureStream(15);
+  };
+}
+
+try {
+  const endpoint = await waitFor(async () => {
+    if (startupError) throw startupError;
+    try {
+      const [port] = (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n');
+      const tabs = await fetch(`http://127.0.0.1:${port}/json/list`).then(response => response.json());
+      return tabs.find(tab => tab.url === page)?.webSocketDebuggerUrl;
+    } catch {
+      return undefined;
+    }
+  }, 'arranque de Chromium', 15000);
+  socket = new WebSocket(endpoint);
+  await once(socket, 'open');
+
+  let id = 0;
+  const requests = new Map();
+  socket.addEventListener('close', () => {
+    for (const { reject } of requests.values()) reject(new Error('Chromium cerró la conexión de prueba.'));
+    requests.clear();
+  });
+  socket.addEventListener('message', event => {
+    const response = JSON.parse(event.data);
+    const request = requests.get(response.id);
+    if (!request) return;
+    requests.delete(response.id);
+    if (response.error) request.reject(new Error(response.error.message));
+    else request.resolve(response.result);
+  });
+  async function evaluate(expression) {
+    if (socket.readyState !== WebSocket.OPEN) throw new Error('Chromium cerró la conexión de prueba.');
+    const requestId = ++id;
+    const response = await new Promise((resolve, reject) => {
+      requests.set(requestId, { resolve, reject });
+      socket.send(JSON.stringify({ id: requestId, method: 'Runtime.evaluate',
+        params: { expression, returnByValue: true, awaitPromise: true } }));
+    });
+    if (response.exceptionDetails) throw new Error(response.exceptionDetails.exception?.description || response.exceptionDetails.text);
+    return response.result.value;
+  }
+
+  await waitFor(() => evaluate('document.readyState === "complete" && !!document.getElementById("screen-share")'), 'carga del tracker');
+  const fixtures = await Promise.all(['capture-hud', 'capture-inventory'].map(async filename => {
+    const bytes = await readFile(new URL(`../test/fixtures/${filename}.png`, import.meta.url));
+    return `data:image/png;base64,${bytes.toString('base64')}`;
+  }));
+  await evaluate(`Promise.all(${JSON.stringify(fixtures)}.map(async path => {
+    const image = new Image(); image.src = path; await image.decode(); return image;
+  })).then(images => (${syntheticCapture})(...images))`);
+
+  const click = id => evaluate(`document.getElementById(${JSON.stringify(id)}).click()`);
+  const draw = options => evaluate(`window.renderReplay(${JSON.stringify(options)})`);
+  const read = () => evaluate(`(() => {
+    const values = document.getElementById('start-form').elements;
+    const captured = Object.fromEntries(['level','exp','mesos','character','job','specialization','map'].map(key => [key, values[key].value]));
+    captured.mapConfirmed = document.getElementById('capture-map-state').dataset.ready === 'true';
+    return captured;
+  })()`);
+  const resolutions = [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160]];
+  for (const [width, height] of resolutions) {
+    if (process.argv.length > 2 && !process.argv.includes(String(width))) continue;
+    for (const windowed of [false, true]) {
+      const mode = { width, height, windowed };
+      const label = `${width}×${height} ${windowed ? 'ventana desplazada' : 'pantalla completa'}`;
+      await evaluate('document.getElementById("start-form").reset()');
+      await draw({ ...mode, walletX: windowed ? 977 : 532, amount: '267,790' });
+      await click('screen-share');
+      try {
+        const values = await waitFor(async () => {
+          const state = await read();
+          return state.level && state.exp && state.mesos && state.character && state.specialization && state.mapConfirmed && state;
+        }, label);
+        assert.deepEqual(values, { level: '46', exp: '82689', mesos: '267790', character: 'MaplePilot7',
+          job: 'Magician', specialization: 'Wizard (Fire/Poison)', map: 'Victoria Road · Kerning City', mapConfirmed: true }, label);
+        if (width === 2560) {
+          await waitFor(() => evaluate('!document.getElementById("screen-read").disabled'), `${label} listo para mover el inventario`);
+          await draw({ ...mode, walletX: 183, amount: '174,370' });
+          await delay(300);
+          await click('screen-read');
+          const moved = await waitFor(async () => {
+            const state = await read();
+            return state.mesos !== values.mesos && state.mesos;
+          }, `${label} con el inventario movido`);
+          assert.equal(moved, '174370', label);
+          if (windowed) {
+            await waitFor(() => evaluate('!document.getElementById("screen-read").disabled'), `${label} con la segunda lectura completa`);
+            await evaluate('document.getElementById("start-form").requestSubmit()');
+            await waitFor(() => evaluate('document.getElementById("status").textContent === "En curso"'), 'inicio de sesión');
+            await draw(mode);
+            await delay(2300);
+            await click('stop');
+            const finish = 'document.getElementById("finish-form")';
+            await waitFor(() => evaluate(`!${finish}.hidden && ${finish}.elements.mesos.value === ''`), 'saldo final pendiente');
+            await draw({ ...mode, walletX: 977, amount: '0' });
+            await waitFor(() => evaluate(`${finish}.elements.mesos.value === '0' && ${finish}.elements.exp.value === '82689'`),
+              'saldo final leído al abrir el inventario');
+            await evaluate(`${finish}.requestSubmit()`);
+            const saved = await waitFor(() => evaluate('JSON.parse(localStorage.getItem("msproject-tracker.v1")).history[0]'), 'resultado guardado');
+            assert.equal(saved.netMesos, -174370, 'saldo neto al guardar con saldo final cero');
+          }
+        }
+        console.log(`${label} · EXP, nombre, mapa y saldo verificados`);
+      } catch (error) {
+        console.error(label, await read(), await evaluate('document.getElementById("screen-review").textContent'));
+        throw error;
+      } finally {
+        await click('screen-stop');
+      }
+    }
+  }
+} finally {
+  socket?.close();
+  browser.kill();
+  server.close();
+  await delay(400);
+  await rm(profile, { recursive: true, force: true });
+}
