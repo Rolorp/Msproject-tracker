@@ -33,6 +33,26 @@ function syntheticCapture(hud, inventory) {
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('2d');
   let heartbeat;
+  let track;
+  let frame = 0;
+  let manualCadence = false;
+  const startInterval = window.setInterval.bind(window);
+  // Simulate a throttled tab. Let the video's real frame callback deliver
+  // each explicit frame without the fast polling fallback intervening.
+  window.setInterval = (callback, milliseconds, ...args) => startInterval(
+    milliseconds <= 100 && typeof callback === 'function'
+      ? (...parameters) => { if (!manualCadence) callback(...parameters); }
+      : callback, milliseconds, ...args);
+  window.pushReplayFrame = () => {
+    context.fillStyle = frame++ % 2 ? '#252629' : '#25262a';
+    context.fillRect(0, 0, 2, 2);
+    track?.requestFrame();
+  };
+  window.setReplayFrameInterval = milliseconds => {
+    clearInterval(heartbeat);
+    manualCadence = milliseconds === 0;
+    if (milliseconds) heartbeat = startInterval(window.pushReplayFrame, milliseconds);
+  };
   window.renderReplay = ({ width, height, windowed, walletX, amount, longMap, notices }) => {
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
@@ -98,13 +118,10 @@ function syntheticCapture(hud, inventory) {
   };
   const device = Object.getPrototypeOf(navigator.mediaDevices);
   device.getDisplayMedia = async () => {
-    clearInterval(heartbeat);
-    let frame = 0;
-    heartbeat = setInterval(() => {
-      context.fillStyle = frame++ % 2 ? '#252629' : '#25262a';
-      context.fillRect(0, 0, 2, 2);
-    }, 65);
-    return canvas.captureStream(15);
+    const stream = canvas.captureStream(0);
+    [track] = stream.getVideoTracks();
+    window.setReplayFrameInterval(65);
+    return stream;
   };
 }
 
@@ -148,7 +165,14 @@ try {
     return response.result.value;
   }
 
-  await waitFor(() => evaluate('document.readyState === "complete" && !!document.getElementById("screen-share")'), 'carga del tracker');
+  await waitFor(async () => {
+    try {
+      return await evaluate('document.readyState === "complete" && !!document.getElementById("screen-share")');
+    } catch (error) {
+      if (!/execution context/i.test(error.message)) throw error;
+      return false;
+    }
+  }, 'carga del tracker');
   const fixtures = await Promise.all(['capture-hud', 'capture-inventory'].map(async filename => {
     const bytes = await readFile(new URL(`../test/fixtures/${filename}.png`, import.meta.url));
     return `data:image/png;base64,${bytes.toString('base64')}`;
@@ -166,11 +190,13 @@ try {
     return captured;
   })()`);
   const resolutions = [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160]];
+  const requestedWidths = process.argv.slice(2).filter(argument => /^\d+$/.test(argument));
   for (const [width, height] of resolutions) {
-    if (process.argv.length > 2 && !process.argv.includes(String(width))) continue;
+    if (requestedWidths.length && !requestedWidths.includes(String(width))) continue;
     for (const windowed of [false, true]) {
       const mode = { width, height, windowed, longMap: width === 2560 };
       const label = `${width}×${height} ${windowed ? 'ventana desplazada' : 'pantalla completa'}`;
+      const slow = windowed || process.argv.includes('--slow');
       await evaluate('document.getElementById("start-form").reset()');
       await draw({ ...mode, walletX: windowed ? 977 : 532, amount: '267,790' });
       await click('screen-share');
@@ -197,17 +223,21 @@ try {
           await waitFor(() => evaluate('document.getElementById("status").textContent === "En curso"'), 'inicio de sesión');
           await draw({ ...mode, notices: [] });
           await delay(500);
+          if (slow) await evaluate('window.setReplayFrameInterval(0)');
           const notices = [];
           for (const line of ['You received EXP (+2)', 'You received EXP (+2)', 'You have gained mesos (+4)',
             'Snail Shell x1 earned. (Etc)', 'You have gained mesos (+4)']) {
+            if (slow) await delay(1150);
             notices.push(line);
             await draw({ ...mode, notices });
-            await delay(240);
+            if (slow) await evaluate('window.pushReplayFrame()');
+            else await delay(240);
           }
           await waitFor(() => evaluate('document.getElementById("screen-pickups").textContent === "8"'),
             `${label} con dos avisos de +4`);
           await delay(800);
           assert.equal(await evaluate('document.getElementById("screen-pickups").textContent'), '8', `${label} sin duplicar los avisos visibles`);
+          if (slow) await evaluate('window.setReplayFrameInterval(65)');
           await click('stop');
           const finish = 'document.getElementById("finish-form")';
           await waitFor(() => evaluate(`!${finish}.hidden && ${finish}.elements.mesos.value === ''`), 'saldo final pendiente');
@@ -221,10 +251,13 @@ try {
           assert.equal(saved.netMesos, -174370, 'saldo neto al guardar con saldo final cero');
           assert.equal(saved.pickupSummary.mesos, 8);
           assert.equal(saved.pickupSummary.notices, 2);
+          if (slow) assert.equal(saved.pickupSummary.partial, true, 'los huecos de vídeo quedan registrados');
         }
-        console.log(`${label} · EXP, nombre, mapa y saldo verificados${width === 2560 ? ' · dos recogidas de +4 sin duplicados' : ''}`);
+        console.log(`${label} · EXP, nombre, mapa y saldo verificados${width === 2560 ? ' · dos recogidas de +4 sin duplicados' : ''}${width === 2560 && slow ? ' · fotogramas separados por al menos 1,15 s' : ''}`);
       } catch (error) {
-        console.error(label, await read(), await evaluate('document.getElementById("screen-review").textContent'));
+        const status = await evaluate(`['screen-review', 'screen-pickups', 'screen-pickups-status']
+          .map(id => document.getElementById(id).textContent)`);
+        console.error(label, await read(), status);
         throw error;
       } finally {
         await click('screen-stop');
