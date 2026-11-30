@@ -1,5 +1,5 @@
-import { profileClass, validClass } from './jobs.js?v=0.9.3';
-import { experienceToNext, knownExperienceBetween } from './experience.js?v=0.9.3';
+import { profileClass, validClass } from './jobs.js?v=0.9.4';
+import { experienceToNext, knownExperienceBetween } from './experience.js?v=0.9.4';
 
 export const MAX_LEVELS_PER_SESSION = 200;
 
@@ -53,9 +53,13 @@ export function createSession(data, now, id, profile = null) {
   };
 }
 
-export function fillSessionDetails(session, { name, job, specialization, map }) {
+export function sameCharacterName(first, second) {
   const normalize = value => value.toLowerCase().replace(/[il1]/g, 'i');
-  if (session.character && name && normalize(session.character) !== normalize(name)) return session;
+  return normalize(first) === normalize(second);
+}
+
+export function fillSessionDetails(session, { name, job, specialization, map }) {
+  if (session.character && name && !sameCharacterName(session.character, name)) return session;
   const savedClass = session.characterSnapshot ? profileClass(session.characterSnapshot) : {};
   const character = session.character || name || '';
   const initialMap = session.map || map || '';

@@ -1,26 +1,26 @@
-import { recognizeSessionFrame } from './ocr-image.js?v=0.9.3';
-import { createOcrWorker } from './ocr-worker.js?v=0.9.3';
-import { activeMilliseconds, freshFinishReading, recordLiveProgress } from './session.js?v=0.9.3';
-import { setupCaptureZones } from './screen-zones.js?v=0.9.3';
-import { estimateNextLevel } from './experience.js?v=0.9.3';
-import { CLASSIC_WORLD_LEVEL_CAP } from './classic-world-exp.js?v=0.9.3';
-import { pickupRegions } from './pickup-log.js?v=0.9.3';
-import { setupPickupCapture } from './pickup-capture.js?v=0.9.3';
+import { recognizeSessionFrame } from './ocr-image.js?v=0.9.4';
+import { createOcrWorker } from './ocr-worker.js?v=0.9.4';
+import { activeMilliseconds, freshFinishReading, recordLiveProgress, sameCharacterName } from './session.js?v=0.9.4';
+import { setupCaptureZones } from './screen-zones.js?v=0.9.4';
+import { estimateNextLevel } from './experience.js?v=0.9.4';
+import { CLASSIC_WORLD_LEVEL_CAP } from './classic-world-exp.js?v=0.9.4';
+import { pickupRegions } from './pickup-log.js?v=0.9.4';
+import { setupPickupCapture } from './pickup-capture.js?v=0.9.4';
 
 const INTERVAL = 3500;
 const FINAL_BALANCE_INTERVAL = 2500;
 const MIN_EXP_RATE_TIME = 60_000;
 const STALE_AFTER = 15000;
 const INVENTORY_RETRY = 10000;
+const MAP_INTERVAL = 12000;
 const FRAME_RETRY_DELAY = 600;
 const OCR_IDLE_LIMIT = 20000;
 const OCR_FRAME_LIMIT = 40000;
 const FORMAT = new Intl.NumberFormat('es', { maximumFractionDigits: 2 });
 const TIME = new Intl.DateTimeFormat('es', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-const normalizeName = name => name.toLowerCase().replace(/[il1]/g, 'i');
 
 function retainIdentity(previous, reading) {
-  if (!previous || previous.name && reading.name && normalizeName(previous.name) !== normalizeName(reading.name)) return reading;
+  if (!previous || previous.name && reading.name && !sameCharacterName(previous.name, reading.name)) return reading;
   return { ...reading, name: reading.name ?? previous.name, job: reading.job ?? previous.job,
     specialization: reading.specialization ?? (!reading.job || reading.job === previous.job ? previous.specialization : undefined) };
 }
@@ -89,8 +89,8 @@ export function setupScreenCapture(getSession, applyValues) {
       : diagnosis?.inventory === 'pending' ? (connection?.reading && !diagnosis?.interrupted
         ? 'Buscando saldo…' : 'Saldo pendiente · lectura interrumpida')
       : diagnosis?.inventory === 'unreadable'
-        ? 'Inventario detectado · saldo ilegible'
-        : 'Pendiente · abre el inventario';
+        ? 'Casilla localizada · cifra sin confirmar'
+        : diagnosis?.inventory === 'deferred' ? 'Esperando la próxima búsqueda de saldo' : 'Pendiente · abre el inventario';
     const windowText = permissionRequest ? 'Esperando permiso' : !connection ? 'Sin compartir'
       : connection.frameState === 'received' ? `Imagen recibida · ${connection.video.videoWidth} × ${connection.video.videoHeight}`
       : connection.frameState === 'blank' ? 'Imagen oscura · comprueba la ventana del juego'
@@ -98,6 +98,7 @@ export function setupScreenCapture(getSession, applyValues) {
     const recent = capturedAt => !!connection && capturedAt !== undefined && Date.now() - capturedAt <= STALE_AFTER;
     const previous = reading => reading ? ` · última lectura hace ${age(reading.capturedAt)} s` : '';
     const details = connection?.details;
+    const location = connection?.location;
     const identity = [details?.name, details?.job, details?.specialization].filter(Boolean).join(' · ');
     const missing = [!details?.name && 'nombre', !details?.job && 'job',
       details?.job && diagnosis?.level >= 30 && !details.specialization && 'especialización'].filter(Boolean).join(', ');
@@ -108,13 +109,17 @@ export function setupScreenCapture(getSession, applyValues) {
       ['capture-exp-state', (connection ? expText : 'Pendiente de captura') + (tracking && !detectedExp ? previous(live.exp) : ''), !!detectedExp && recent(diagnosis.capturedAt)],
       ['capture-mesos-state', (connection ? mesosText : 'Pendiente de captura') + (tracking && diagnosis?.inventory !== 'read' ? previous(live.mesos) : ''), diagnosis?.inventory === 'read' && recent(balanceAt)],
       ['capture-character-state', characterText, !!identity && !missing],
-      ['capture-map-state', details?.map || (details?.mapVisible ? 'Minimapa detectado · nombre pendiente'
-        : connection ? 'Opcional · abre el minimapa y vuelve a leer' : 'Pendiente de captura'), !!details?.map]
+      ['capture-map-state', location?.map
+        ? (location.mapConfirmed ? location.map : `Por confirmar · ${location.map}`)
+        : location?.mapVisible ? 'Minimapa detectado · nombre pendiente'
+          : connection ? 'Opcional · abre el minimapa' : 'Pendiente de captura', !!location?.mapConfirmed]
     ]) {
       const field = $(id);
       if (field.textContent !== text) field.textContent = text;
       field.dataset.ready = String(!!ready);
     }
+    $('capture-mesos-state').title = diagnosis?.balanceMs === undefined ? '' :
+      [diagnosis.balanceSource, `${diagnosis.balanceAttempts} recortes`, `${diagnosis.balanceMs} ms`].filter(Boolean).join(' · ');
   }
 
   function refresh() {
@@ -321,7 +326,10 @@ export function setupScreenCapture(getSession, applyValues) {
       }
       const searchInventory = previousReading ? previousReading.mesos === undefined
         : forReview || force || capturedAt - (current.lastInventorySearch ?? 0) >= INVENTORY_RETRY;
+      const readMap = !balanceOnly && (previousReading ? !previousReading.mapConfirmed
+        : forReview || force || capturedAt - (current.lastMapSearch ?? 0) >= MAP_INTERVAL);
       if (searchInventory) current.lastInventorySearch = capturedAt;
+      if (readMap) current.lastMapSearch = capturedAt;
       if (balanceOnly) current.finalBalanceAttempts = (current.finalBalanceAttempts ?? 0) + 1;
       const worker = current.worker;
       let partialReading;
@@ -352,15 +360,15 @@ export function setupScreenCapture(getSession, applyValues) {
               if (balanceOnly) return;
               diagnosis = { ...reading, capturedAt };
               const display = readDetails ? retainIdentity(previousDetails, reading) : reading;
-              if (readDetails && (display.name || display.job || display.map)) {
-                current.details = { ...display, map: display.map ?? previousDetails?.map };
-              }
+              if (readDetails && (display.name || display.job)) current.details = display;
+              if (readMap && reading.map) current.location = reading;
               if (forReview) {
                 review = { values: display, capturedAt };
                 applyValues(display);
               }
               refresh();
-            }, { balanceOnly, scanInventoryLabels: !balanceOnly || current.finalBalanceAttempts % 3 === 0 }),
+            }, { balanceOnly, scanInventoryLabels: !balanceOnly || current.finalBalanceAttempts % 3 === 0, readMap,
+              previousBalanceBox: current.balanceHint?.resolution === canvas.captureResolution ? current.balanceHint.box : undefined }),
           deadline
         ]);
       } catch (error) {
@@ -374,8 +382,11 @@ export function setupScreenCapture(getSession, applyValues) {
         values = partialReading;
       }
       if (!currentPhase() || !values) return;
+      if (values.balanceBox) current.balanceHint = { box: values.balanceBox, resolution: canvas.captureResolution };
+      else if (!expired) current.balanceHint = null;
       if (balanceOnly) {
-        diagnosis = { capturedAt, ...diagnosis, inventory: values.inventory, balanceCapturedAt: capturedAt };
+        diagnosis = { capturedAt, ...diagnosis, inventory: values.inventory, balanceCapturedAt: capturedAt,
+          balanceSource: values.balanceSource, balanceAttempts: values.balanceAttempts, balanceMs: values.balanceMs };
         if (values.mesos !== undefined && wantsFinalBalance()) {
           const conflict = applyValues({ mesos: values.mesos, name: current.characterName });
           if (!conflict) review = { values: { ...review?.values, mesos: values.mesos }, capturedAt: review?.capturedAt ?? capturedAt };
@@ -383,10 +394,12 @@ export function setupScreenCapture(getSession, applyValues) {
         }
         return;
       }
-      if (previousReading && (!values.name || !previousReading.name || normalizeName(values.name) === normalizeName(previousReading.name))) {
+      if (previousReading && (!values.name || !previousReading.name || sameCharacterName(values.name, previousReading.name))) {
         values = { ...retainIdentity(previousReading, values),
-          map: values.map ?? previousReading.map, mapVisible: values.mapVisible || previousReading.mapVisible };
+          map: values.map ?? previousReading.map, mapConfirmed: values.map ? values.mapConfirmed : previousReading.mapConfirmed,
+          mapVisible: values.mapVisible || previousReading.mapVisible };
       }
+      if ((readMap && !expired) || values.map) current.location = values;
       if (readDetails) {
         values = retainIdentity(previousDetails, values);
         const mayHaveSpecialization = (values.level ?? previousDetails?.level) >= 30;
@@ -402,7 +415,7 @@ export function setupScreenCapture(getSession, applyValues) {
         if (values.name) current.characterName = values.name;
         applyReview(values, capturedAt);
       } else {
-        const conflict = readDetails ? applyValues(values) : '';
+        const conflict = (readDetails || values.mapConfirmed) ? applyValues(values) : '';
         if (conflict) {
           latestReading = null;
           notice = conflict;
@@ -422,7 +435,7 @@ export function setupScreenCapture(getSession, applyValues) {
           : 'Número de EXP pendiente. Mantén visible la parte inferior del juego.';
       }
       const balanceMissing = values.mesos === undefined && (forReview || force || searchInventory && values.inventory === 'unreadable');
-      const mapMissing = readDetails && values.map === undefined && values.mapVisible;
+      const mapMissing = readMap && !values.mapConfirmed && values.mapVisible;
       const identityMissing = readDetails && !current.detailsRead &&
         (values.exp !== undefined || values.name || values.job);
       if (phase !== 'finishing' && !previousReading && (balanceMissing || mapMissing || identityMissing)) retry = values;
