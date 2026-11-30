@@ -70,6 +70,8 @@ Si un recorte falla, la lectura continúa con las otras ventanas. Cuando quedan 
 
 ## Captura de ventana en el PC
 
+La auditoría y el plan de corrección de captura, incluida la matriz de pruebas por resolución y modo, se mantienen en [Auditoría y plan de captura](docs/auditoria-y-plan-captura.md).
+
 En Chrome o Edge de escritorio, pulsa **Compartir ventana** y selecciona MapleStory. Con la barra inferior y el inventario visibles, se rellenan el nivel, la EXP y el saldo detectados. El lector también busca el nombre, job y especialización del personaje. Abre el minimapa superior izquierdo para añadir la ubicación si quieres registrarla. **Leer valores** actualiza los datos detectados. Si falta un dato requerido al pulsar **Iniciar sesión**, el formulario indica cuál puedes completar manualmente.
 
 Durante la sesión se lee el número de EXP de la barra inferior cada pocos segundos. Si una lectura queda pendiente, se conserva el último número de EXP confirmado y su hora de captura. Cuando dos lecturas confirman una subida de nivel, la tasa de EXP se actualiza con los requisitos de la tabla local. El saldo se actualiza con el inventario visible. Cada tasa se calcula con el tiempo activo hasta su lectura. La tasa de mesos en vivo refleja el cambio de saldo. Puedes ajustar transferencias y consumibles al guardar.
