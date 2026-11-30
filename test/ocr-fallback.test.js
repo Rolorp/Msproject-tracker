@@ -218,10 +218,21 @@ test('el catálogo elimina el prefijo del icono cuando coinciden calle y mapa', 
   assert.equal(canonicalMapLabel(['IXRYVictoria Road', 'Kerning City'], labels), 'Victoria Road · Kerning City');
   assert.equal(canonicalMapLabel(['LURY', 'Victoria Road', 'Kerning City'], labels), 'Victoria Road · Kerning City');
   assert.equal(canonicalMapLabel(['IRP) | Victoria Road', 'Kerning City']), 'Victoria Road · Kerning City');
+  assert.equal(canonicalMapLabel(['b Victoria Road', 'Kernina Citv']), 'Victoria Road · Kerning City');
+  assert.equal(canonicalMapLabel(['b Victoria Road', 'Kernina Citv'], labels), 'Victoria Road · Kerning City');
   assert.equal(canonicalMapLabel(['P) Kerning City Subway', 'Line 1<Area 2>'], labels), 'Kerning City Subway · Line 1 <Area 2>');
   assert.equal(canonicalMapLabel(['Victoria Road', 'Unknown Town'], labels), undefined);
   assert.equal(canonicalMapLabel(['Victoria Road', 'Ant Tunnel I'], labels), undefined);
   assert.equal(canonicalMapLabel(['Kerning City Subway', 'Line 1 <Area 8>'], labels), undefined);
+  const similar = indexMapLabels([
+    { street_name: 'Victoria Road', name: 'Bright Coast' },
+    { street_name: 'Victoria Road', name: 'Bright Roast' },
+    { street_name: 'Dungeon', name: 'Ant Tunnel II' }
+  ]);
+  assert.equal(canonicalMapLabel(['Victoria Road', 'Bright Cost'], similar), 'Victoria Road · Bright Coast');
+  assert.equal(canonicalMapLabel(['Victoria Road', 'Bright Coost'], similar), 'Victoria Road · Bright Coast');
+  assert.equal(canonicalMapLabel(['Victoria Road', 'Bright Boast'], similar), undefined);
+  assert.equal(canonicalMapLabel(['Dungeon', 'Ant Tunel III'], similar), undefined);
 });
 
 test('entrega los mesos y el personaje mientras sigue leyendo el minimapa', async () => {
