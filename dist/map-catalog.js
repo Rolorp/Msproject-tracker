@@ -1,4 +1,4 @@
-import { MAP_LABELS } from './map-labels.js?v=0.9.1';
+import { MAP_LABELS } from './map-labels.js?v=0.9.2';
 
 function mapKey(text) {
   return text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();

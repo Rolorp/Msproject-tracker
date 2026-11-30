@@ -1,12 +1,12 @@
-import { createOcrWorker } from './ocr-worker.js?v=0.9.1';
-import { panelPixels } from './ocr-pixels.js?v=0.9.1';
-import { PICKUP_WIDTH, PICKUP_HEIGHT, parsePickupMesos, pickupRows, pickupArrivals, pickupRowBounds, pickupRowSimilarity } from './pickup-log.js?v=0.9.1';
+import { createOcrWorker } from './ocr-worker.js?v=0.9.2';
+import { panelPixels } from './ocr-pixels.js?v=0.9.2';
+import { PICKUP_WIDTH, PICKUP_HEIGHT, PICKUP_SEARCH_HEIGHT, parsePickupMesos, pickupRows, pickupArrivals, pickupRowBounds, pickupRowSimilarity, pickupStackCandidates } from './pickup-log.js?v=0.9.2';
 
 const SAMPLE_MS = 75;
 const MAX_QUEUE = 24;
 
-export function pickupTextImage(source, slot, highContrast = false) {
-  const box = pickupRowBounds(slot);
+export function pickupTextImage(source, slot, highContrast = false, top = 0) {
+  const box = pickupRowBounds(slot, top);
   const pixels = panelPixels(source, { ...box, x0: 35, x1: PICKUP_WIDTH - 2 },
     { invert: true, whiteText: true, blackPoint: highContrast ? 123 : 75, height: 42 });
   const canvas = document.createElement('canvas');
@@ -31,6 +31,8 @@ export function setupPickupCapture() {
   let frameCallback;
   let previous = [];
   let tracked = [];
+  let previousSearch;
+  let searchTops = [];
   let lastVideoTime;
   let feedWidth;
   let feedHeight;
@@ -40,27 +42,34 @@ export function setupPickupCapture() {
   async function readQueue() {
     while (run?.queue.length) {
       const owner = run;
-      const job = owner.queue.shift();
-      const { source, slot, band } = job;
-      if (owner.band !== undefined && band !== owner.band) continue;
+      const priority = owner.band === undefined ? owner.queue.findIndex(job => job.band === owner.preferredBand && job.newest) : -1;
+      const [job] = owner.queue.splice(Math.max(0, priority), 1);
+      const { source, slot, band, top, layout } = job;
+      if (layout !== owner.layout || owner.band !== undefined && band !== owner.band) continue;
       try {
         worker ??= await createOcrWorker();
         await worker.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: '' });
-        let { data } = await worker.recognize(pickupTextImage(source, slot));
+        let { data } = await worker.recognize(pickupTextImage(source, slot, false, top));
         let amount = parsePickupMesos(data.text);
         let anchor = /^you\s+received\s+exp\s*\(\+\d+[,.\d]*\)/i.test(data.text.trim());
+        let unreadable = false;
         if (amount === undefined && !anchor && /g[aou]in|mes[o0]|\(\+\d/i.test(data.text)) {
           const retry = job.recent ?? job;
-          ({ data } = await worker.recognize(pickupTextImage(retry.source, retry.slot, true)));
+          ({ data } = await worker.recognize(pickupTextImage(retry.source, retry.slot, true, top)));
           amount = parsePickupMesos(data.text);
           anchor ||= /^you\s+received\s+exp\s*\(\+\d+[,.\d]*\)/i.test(data.text.trim());
-          if (amount === undefined && /mes[o0]/i.test(data.text)) owner.incomplete = true;
+          unreadable = amount === undefined && /mes[o0]/i.test(data.text);
         }
-        if (run === owner && (amount !== undefined || anchor)) {
-          owner.band ??= band;
-          if (owner.warningBands.has(band)) owner.incomplete = true;
+        if (run !== owner || owner.layout !== layout) continue;
+        if (unreadable) owner.warningBands.add(band);
+        if (amount !== undefined || anchor) {
+          if (owner.band === undefined) {
+            owner.band = band;
+            owner.queue = owner.queue.filter(queued => queued.band === band);
+          }
         }
-        if (run === owner && amount !== undefined && Number.isSafeInteger(owner.total + amount)) {
+        if (owner.warningBands.has(owner.band)) owner.incomplete = true;
+        if (amount !== undefined && Number.isSafeInteger(owner.total + amount)) {
           owner.total += amount;
           owner.count += 1;
         }
@@ -69,6 +78,43 @@ export function setupPickupCapture() {
         worker?.terminate();
         worker = null;
       }
+    }
+  }
+
+  function trackStack(band, source, top = 0, previousSource) {
+    const rows = pickupRows(source, top);
+    const old = previousSource ? pickupRows(previousSource, top) : previous[band];
+    previous[band] = rows;
+    if (!old) return;
+    const change = pickupArrivals(old, rows);
+    if (change.uncertain) {
+      run.warningBands.add(band);
+      if (run.band === band) run.incomplete = true;
+    }
+    const visibleJobs = change.uncertain ? [] : (tracked[band] ?? []).slice(change.shift);
+    const now = run.lastFrameAt;
+    for (const [slot, job] of visibleJobs.entries()) {
+      if (job && now - job.at <= 500 && pickupRowSimilarity(old[slot + change.shift], rows[slot]) >= .6) {
+        job.recent = { source, slot };
+      }
+    }
+    tracked[band] = visibleJobs;
+    for (const slot of change.slots) {
+      const newest = slot === rows.length - 1;
+      if (run.queue.length >= MAX_QUEUE) {
+        const replace = run.band === undefined && band === run.preferredBand && newest
+          ? run.queue.findIndex(job => job.band !== band) : -1;
+        if (replace < 0) {
+          run.warningBands.add(band);
+          if (run.band === band) run.incomplete = true;
+          continue;
+        }
+        const [removed] = run.queue.splice(replace, 1);
+        run.warningBands.add(removed.band);
+      }
+      const job = { source, slot, band, top, newest, at: now, layout: run.layout };
+      visibleJobs[slot] = job;
+      run.queue.push(job);
     }
   }
 
@@ -81,37 +127,34 @@ export function setupPickupCapture() {
       run.incomplete = true;
       previous = [];
       tracked = [];
+      previousSearch = undefined;
+      searchTops = [];
     }
     run.lastFrameAt = now;
 
     for (const [band, region] of regions.entries()) {
-      if (run.band !== undefined && band !== run.band) continue;
+      const searching = region.search;
+      if (run.band !== undefined && (searching ? typeof run.band !== 'string' : band !== run.band)) continue;
       if (region.x1 > video.videoWidth + 1 || region.y1 > video.videoHeight + 1) continue;
-      context.drawImage(video, region.x0, region.y0, region.x1 - region.x0, region.y1 - region.y0, 0, 0, PICKUP_WIDTH, PICKUP_HEIGHT);
-      const source = context.getImageData(0, 0, PICKUP_WIDTH, PICKUP_HEIGHT);
-      const rows = pickupRows(source);
-      const old = previous[band];
-      const change = old && pickupArrivals(old, rows);
-      previous[band] = rows;
-      if (!change) continue;
-      if (change.uncertain) {
-        run.warningBands.add(band);
-        if (run.band === band) run.incomplete = true;
-      }
-      const visibleJobs = change.uncertain ? [] : (tracked[band] ?? []).slice(change.shift);
-      for (const [slot, job] of visibleJobs.entries()) {
-        if (job && now - job.at <= 500 && pickupRowSimilarity(old[slot + change.shift], rows[slot]) >= .6) {
-          job.recent = { source, slot };
+      const height = searching ? PICKUP_SEARCH_HEIGHT : PICKUP_HEIGHT;
+      if (canvas.height !== height) canvas.height = height;
+      context.drawImage(video, region.x0, region.y0, region.x1 - region.x0, region.y1 - region.y0, 0, 0, PICKUP_WIDTH, height);
+      const source = context.getImageData(0, 0, PICKUP_WIDTH, height);
+      if (!searching) trackStack(band, source);
+      else {
+        if (previousSearch) {
+          if (run.band === undefined) {
+            const candidates = pickupStackCandidates(source, previousSearch)
+              .map(top => searchTops.find(previous => Math.abs(previous - top) < 3) ?? top);
+            if (candidates.length) run.preferredBand = `search:${candidates[0]}`;
+            // Keep sampling plausible positions while their OCR jobs run.
+            // A second notice may arrive before the first confirms the layout.
+            searchTops = [...new Set([...candidates, ...searchTops])].slice(0, 4);
+          }
+          const tops = run.band === undefined ? searchTops : [Number(run.band.slice('search:'.length))];
+          for (const top of tops) trackStack(`search:${top}`, source, top, previousSearch);
         }
-      }
-      tracked[band] = visibleJobs;
-      for (const slot of change.slots) {
-        if (run.queue.length < MAX_QUEUE) {
-          const job = { source, slot, band, at: now };
-          visibleJobs[slot] = job;
-          run.queue.push(job);
-        }
-        else run.incomplete = true;
+        previousSearch = source;
       }
     }
     if (!processing && run.queue.length) {
@@ -125,9 +168,11 @@ export function setupPickupCapture() {
   function sync(session, nextVideo, nextRegions) {
     if (run?.id !== session?.id) {
       if (run) run.queue.length = 0;
-      run = session ? { id: session.id, total: 0, count: 0, incomplete: false, queue: [], warningBands: new Set() } : null;
+      run = session ? { id: session.id, total: 0, count: 0, incomplete: false, queue: [], layout: 0, warningBands: new Set() } : null;
       previous = [];
       tracked = [];
+      previousSearch = undefined;
+      searchTops = [];
       lastVideoTime = undefined;
       if (!run && worker && !processing) { worker.terminate(); worker = null; }
     }
@@ -140,13 +185,18 @@ export function setupPickupCapture() {
     frameCallback = undefined;
     timer = undefined;
     video = feed;
-    if (run && nextRegions && regions && nextRegions !== regions) {
+    if (running && run && nextRegions && regions && nextRegions !== regions) {
+      run.layout += 1;
+      run.queue.length = 0;
       run.band = undefined;
+      run.preferredBand = undefined;
       run.warningBands.clear();
     }
     regions = nextRegions;
     previous = [];
     tracked = [];
+    previousSearch = undefined;
+    searchTops = [];
     lastVideoTime = undefined;
     if (video) {
       if (!run.lastFrameAt && (session.activeMs || Date.now() - session.resumedAt > 2000)) run.incomplete = true;

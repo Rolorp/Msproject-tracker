@@ -1,9 +1,9 @@
-import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryLabelRegions, inventoryFooterRegions, hudGaugeRegions, hudIdentityBox, minimapHeaderRegions } from './ocr-panels.js?v=0.9.1';
-import { extractValues, layoutText, OCR_FIELDS, parseHudExp, parseJoinedHudExp } from './ocr-parser.js?v=0.9.1';
-import { extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, hudExperienceFits, mergeReadings } from './ocr-evidence.js?v=0.9.1';
-import { balanceDigits, resizePixels, panelPixels, trimBalanceBorders } from './ocr-pixels.js?v=0.9.1';
-import { parseOcrClass } from './jobs.js?v=0.9.1';
-import { canonicalMapLabel } from './map-catalog.js?v=0.9.1';
+import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryLabelRegions, inventoryFooterRegions, hudGaugeRegions, hudIdentityBox, minimapHeaderRegions } from './ocr-panels.js?v=0.9.2';
+import { extractValues, layoutText, OCR_FIELDS, parseHudExp, parseJoinedHudExp } from './ocr-parser.js?v=0.9.2';
+import { extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, hudExperienceFits, mergeReadings } from './ocr-evidence.js?v=0.9.2';
+import { balanceDigits, resizePixels, panelPixels, trimBalanceBorders } from './ocr-pixels.js?v=0.9.2';
+import { parseClass, parseOcrClass } from './jobs.js?v=0.9.2';
+import { canonicalMapLabel } from './map-catalog.js?v=0.9.2';
 
 function imagePixels(image) {
   const canvas = document.createElement('canvas');
@@ -169,13 +169,17 @@ function hudIdentityFromResourceLabels(words, height) {
 
 function characterName(text) {
   const name = String(text ?? '').trim();
-  return /^(?=.*[A-Za-z])[A-Za-z0-9]{2,16}$/.test(name) && !parseOcrClass(name).job ? name : undefined;
+  return /^(?=.*[A-Za-z])[A-Za-z0-9]{2,16}$/.test(name) && !parseClass(name).job ? name : undefined;
 }
 
 function hudClass(text) {
   const clean = text.trim().replace(/^(?:LV[.\s]*)?\d{1,3}\s+/i, '')
     .split(/\s+(?:[HM]P|EXP)(?=[.\s\[(]|$)/i)[0];
-  return parseOcrClass(clean);
+  const parsed = parseOcrClass(clean);
+  if (parsed.job) return parsed;
+  // A short job can pick up a stray fragment from the rest of its HUD row.
+  const isolated = clean.match(/^[^a-z\d]*([a-z]+)\s+[^a-z\d]*[a-z\d]{1,2}[^a-z\d]*$/i);
+  return isolated ? parseClass(isolated[1]) : parsed;
 }
 
 function identityFromLines(text) {
@@ -186,7 +190,7 @@ function identityFromLines(text) {
   return { ...hudClass(lines[classIndex]), name: characterName(line), namePrefix: line?.match(/^[A-Za-z0-9]{4,}/)?.[0] };
 }
 
-async function readHudName(worker, source, box, cancelled, prefix) {
+async function readHudName(worker, source, box, cancelled, { name: expected, prefix } = {}) {
   if (box.x1 - box.x0 < 8 || box.y1 - box.y0 < 4) return undefined;
   const left = Math.ceil(box.x0), right = Math.floor(box.x1);
   let textRows = 0;
@@ -200,7 +204,7 @@ async function readHudName(worker, source, box, cancelled, prefix) {
     if (ink >= 2 && ink < (right - left) * .45) textRows += 1;
   }
   if (textRows < 2) return undefined;
-  let weakReading;
+  const readings = [];
   for (const [mode, options] of [
     ['7', { invert: true, whiteText: true }],
     ['13', { invert: true, whiteText: true, binary: true, threshold: 180 }]
@@ -209,10 +213,15 @@ async function readHudName(worker, source, box, cancelled, prefix) {
     await worker.setParameters({ tessedit_pageseg_mode: mode, tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789' });
     const { data } = await worker.recognize(panelImage(source, box, options));
     const name = characterName(data.text.trim().replace(/[ \t]+/g, ''));
-    if (name && (data.confidence > 0 || prefix && name.toLowerCase().startsWith(prefix.toLowerCase()))) return name;
-    weakReading ??= name;
+    if (!name) continue;
+    if (name === expected || readings.some(reading => reading.name === name)) return name;
+    if (!expected && (data.confidence > 0 || prefix && name.toLowerCase().startsWith(prefix.toLowerCase()))) return name;
+    readings.push({ name, confidence: data.confidence });
   }
-  return weakReading;
+  // A clear isolated line can recover a character that the two-line read
+  // confused. Keep the original reading when the isolated passes disagree.
+  if (expected) return readings.length === 1 && readings[0].confidence >= 75 ? readings[0].name : expected;
+  return readings[0]?.name;
 }
 
 async function readHudIdentity(worker, source, box, cancelled) {
@@ -220,11 +229,10 @@ async function readHudIdentity(worker, source, box, cancelled) {
   await worker.setParameters({ tessedit_pageseg_mode: '6', tessedit_char_whitelist: '' });
   const { data } = await worker.recognize(panelImage(source, box, { invert: true }));
   const { namePrefix, ...identity } = identityFromLines(data.text);
-  if (identity.name && identity.specialization) return identity;
 
   // The name and job move slightly relative to the filled HP bar with UI scale.
   const margin = (box.y1 - box.y0) * .24;
-  if (!cancelled()) {
+  if ((!identity.name || !identity.specialization) && !cancelled()) {
     const expanded = { x0: Math.max(0, box.x0 - margin * 2), x1: box.x1,
       y0: Math.max(0, box.y0 - margin), y1: Math.min(source.height, box.y1 + margin) };
     const { data: retry } = await worker.recognize(panelImage(source, expanded, { invert: true, whiteText: true, height: 120 }));
@@ -240,10 +248,11 @@ async function readHudIdentity(worker, source, box, cancelled) {
     const parsed = hudClass(job.text);
     if (parsed.job && (!identity.job || parsed.job === identity.job)) Object.assign(identity, parsed);
   }
-  if (!identity.name && !cancelled()) {
-    identity.name = await readHudName(worker, source, {
+  if (!cancelled()) {
+    const name = await readHudName(worker, source, {
       ...box, x0: Math.max(0, box.x0 - margin), y0: box.split, y1: Math.min(source.height, box.y1 + margin)
-    }, cancelled, namePrefix);
+    }, cancelled, { name: identity.name, prefix: namePrefix });
+    if (name) identity.name = name;
   }
   return identity;
 }
@@ -277,7 +286,7 @@ async function readHudIdentityFromLabels(worker, source, cancelled) {
     if (identity.name && identity.specialization) return identity;
     if (identity.job && !partial.job) partial = identity;
   }
-  if (partial.name) return partial;
+  if (partial.name && partial.job) return partial;
   const resources = [...hpLabels];
   for (const mp of mpLabels) {
     const exp = expLabels.find(label => Math.abs(label.y0 - mp.y0) <= mp.y1 - mp.y0 && label.x0 - mp.x0 >= (mp.y1 - mp.y0) * 6);

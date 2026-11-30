@@ -1,11 +1,11 @@
-import { recognizeSessionFrame } from './ocr-image.js?v=0.9.1';
-import { createOcrWorker } from './ocr-worker.js?v=0.9.1';
-import { activeMilliseconds, freshFinishReading, recordLiveProgress } from './session.js?v=0.9.1';
-import { setupCaptureZones } from './screen-zones.js?v=0.9.1';
-import { estimateNextLevel } from './experience.js?v=0.9.1';
-import { CLASSIC_WORLD_LEVEL_CAP } from './classic-world-exp.js?v=0.9.1';
-import { pickupRegions } from './pickup-log.js?v=0.9.1';
-import { setupPickupCapture } from './pickup-capture.js?v=0.9.1';
+import { recognizeSessionFrame } from './ocr-image.js?v=0.9.2';
+import { createOcrWorker } from './ocr-worker.js?v=0.9.2';
+import { activeMilliseconds, freshFinishReading, recordLiveProgress } from './session.js?v=0.9.2';
+import { setupCaptureZones } from './screen-zones.js?v=0.9.2';
+import { estimateNextLevel } from './experience.js?v=0.9.2';
+import { CLASSIC_WORLD_LEVEL_CAP } from './classic-world-exp.js?v=0.9.2';
+import { pickupRegions } from './pickup-log.js?v=0.9.2';
+import { setupPickupCapture } from './pickup-capture.js?v=0.9.2';
 
 const INTERVAL = 3500;
 const FINAL_BALANCE_INTERVAL = 2500;
@@ -302,9 +302,10 @@ export function setupScreenCapture(getSession, applyValues) {
 
       const zones = captureZones.forFrame(frame, canvas.captureResolution);
       const nativeBounds = pickupRegions(frame, zones.pickups)
-        .map(bounds => Object.fromEntries(Object.entries(bounds).map(([key, value]) => [key, value / scale])));
+        .map(({ x0, x1, y0, y1, search }) => ({ x0: x0 / scale, x1: x1 / scale, y0: y0 / scale, y1: y1 / scale, search }));
       if (current.pickupResolution !== canvas.captureResolution || current.pickupRegions?.length !== nativeBounds.length || nativeBounds.some((bounds, index) =>
-        Object.keys(bounds).some(key => Math.abs(bounds[key] - current.pickupRegions[index][key]) > 3 / scale))) {
+        bounds.search !== current.pickupRegions[index].search ||
+        ['x0', 'x1', 'y0', 'y1'].some(key => Math.abs(bounds[key] - current.pickupRegions[index][key]) > 3 / scale))) {
         current.pickupRegions = nativeBounds;
         current.pickupResolution = canvas.captureResolution;
       }

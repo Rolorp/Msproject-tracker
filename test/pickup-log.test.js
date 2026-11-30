@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { pickupArrivals, parsePickupMesos, pickupRegions } from '../dist/pickup-log.js';
+import { pickupArrivals, parsePickupMesos, pickupRegions, pickupStackCandidates, pickupRows } from '../dist/pickup-log.js';
 
 const glyphs = start => {
   const mask = new Uint8Array(720);
@@ -29,8 +29,27 @@ test('uses a marked region and keeps automatic regions inside captures', () => {
   for (const [width, height] of [[1024, 768], [1280, 720], [2560, 1440], [3440, 1440], [3840, 2160]]) {
     const data = new Uint8ClampedArray(width * height * 4);
     const found = pickupRegions({ data, width, height });
-    assert.equal(found.length, 2);
+    assert.equal(found.length, 3);
     assert.ok(found.every(box => box.x0 >= 0 && box.x1 <= width && box.y0 >= 0 && box.y1 <= height));
+    assert.equal(found.at(-1).x1, width);
+    assert.ok(found.at(-1).search);
+  }
+});
+
+test('locates new rows past the usual offsets on the right and ignores a stationary background', () => {
+  const width = 240, height = 304;
+  const clear = { width, height, data: new Uint8ClampedArray(width * height * 4).fill(50) };
+  for (const center of [87, 259]) {
+    const frame = { ...clear, data: clear.data.slice() };
+    for (let y = center - 4; y <= center + 4; y += 1) {
+      for (let x = 103; x < width - 7; x += 3) {
+        frame.data.fill(220, (y * width + x) * 4, (y * width + x) * 4 + 3);
+      }
+    }
+    const [top] = pickupStackCandidates(frame, clear);
+    assert.equal(top, center - 80);
+    assert.deepEqual(pickupArrivals(pickupRows(clear, top), pickupRows(frame, top)).slots, [5]);
+    assert.deepEqual(pickupStackCandidates(frame, frame), []);
   }
 });
 

@@ -124,6 +124,9 @@ test('aísla el nombre debajo del job cuando el OCR separa los caracteres', asyn
   const previous = globalThis.document;
   globalThis.document = { createElement: () => new PixelCanvas() };
   let parameters;
+  let combinedJob = 'Wizard (Fire/Poison)';
+  let combinedName = 'Nina Maple';
+  let singleLineName = 'Nina Maple';
   const worker = {
     setParameters: async options => { parameters = options; },
     recognize: async () => {
@@ -131,9 +134,9 @@ test('aísla el nombre debajo del job cuando el OCR separa los caracteres', asyn
       let text = '';
       if (whitelist.startsWith('EXP')) text = 'EXP. 85,921 (16.83%)';
       else if (whitelist === '0123456789') text = '46';
-      else if (!whitelist && mode === '6') text = 'Wizard (Fire/Poison)\nNina Maple';
-      else if (whitelist.startsWith('ABC') && mode === '7') return { data: { text: 'ee', confidence: 0 } };
-      else if (whitelist.startsWith('ABC') && mode === '13') text = 'Nina Maple';
+      else if (!whitelist && mode === '6') text = `${combinedJob}\n${combinedName}`;
+      else if (whitelist.startsWith('ABC') && mode === '7' && combinedName === 'Nina Maple') return { data: { text: 'ee', confidence: 0 } };
+      else if (whitelist.startsWith('ABC')) text = singleLineName;
       return { data: { text, confidence: 95, blocks: [] } };
     }
   };
@@ -141,6 +144,13 @@ test('aísla el nombre debajo del job cuando el OCR separa los caracteres', asyn
     const reading = await recognizeSessionFrame(worker, { width, height, data }, () => false, true, false);
     assert.equal(reading.name, 'NinaMaple');
     assert.equal(reading.specialization, 'Wizard (Fire/Poison)');
+    combinedJob = 'Bandit BN';
+    combinedName = 'RoIuto';
+    singleLineName = 'Roluto';
+    const corrected = await recognizeSessionFrame(worker, { width, height, data }, () => false, true, false);
+    assert.equal(corrected.name, 'Roluto');
+    assert.equal(corrected.job, 'Thief');
+    assert.equal(corrected.specialization, 'Bandit');
   } finally {
     if (previous === undefined) delete globalThis.document;
     else globalThis.document = previous;

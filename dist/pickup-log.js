@@ -1,7 +1,8 @@
-import { hudGaugeRegions } from './ocr-panels.js?v=0.9.1';
+import { hudGaugeRegions } from './ocr-panels.js?v=0.9.2';
 
 export const PICKUP_WIDTH = 240;
 export const PICKUP_HEIGHT = 92;
+export const PICKUP_SEARCH_HEIGHT = 304;
 const ROWS = 6;
 const PITCH = 14;
 const FIRST_CENTER = 10;
@@ -35,26 +36,30 @@ export function pickupRegions(frame, marked) {
   const left = desktopEdge(frame, bottom, hudScale, false);
   const windowScale = (right - left) / 1280;
   const scale = Math.abs(windowScale - hudScale) < hudScale * .045 ? windowScale : hudScale;
-  return [238, 164].map(inset => {
+  const regions = [238, 164].map(inset => {
     const y0 = Math.max(0, bottom - inset * scale);
     return { x0: Math.max(left, right - PICKUP_WIDTH * scale), x1: right,
       y0, y1: Math.min(frame.height, y0 + PICKUP_HEIGHT * scale) };
   });
+  const search = { x0: Math.max(left, right - PICKUP_WIDTH * scale), x1: right,
+    y0: bottom - PICKUP_SEARCH_HEIGHT * scale, y1: bottom, search: true };
+  if (search.y0 >= 0) regions.push(search);
+  return regions;
 }
 
-export function pickupRowBounds(slot) {
-  return { x0: 0, x1: PICKUP_WIDTH, y0: FIRST_CENTER + slot * PITCH - ROW_HEIGHT / 2,
-    y1: FIRST_CENTER + slot * PITCH + ROW_HEIGHT / 2 };
+export function pickupRowBounds(slot, top = 0) {
+  const center = top + FIRST_CENTER + slot * PITCH;
+  return { x0: 0, x1: PICKUP_WIDTH, y0: center - ROW_HEIGHT / 2, y1: center + ROW_HEIGHT / 2 };
 }
 
-export function pickupRows({ data, width }) {
+export function pickupRows({ data, width }, top = 0) {
   const light = (x, y) => {
     const p = (y * width + x) * 4;
     return (data[p] + data[p + 1] * 2 + data[p + 2]) / 4;
   };
 
   return Array.from({ length: ROWS }, (_, slot) => {
-    const { y0, y1 } = pickupRowBounds(slot);
+    const { y0, y1 } = pickupRowBounds(slot, top);
     const mask = new Uint8Array((y1 - y0) * 72);
     let points = 0;
     for (let y = y0; y < y1; y += 1) {
@@ -74,6 +79,44 @@ export function pickupRows({ data, width }) {
     }
     return points >= 16 ? { mask, points } : null;
   });
+}
+
+export function pickupStackCandidates(current, previous) {
+  const { width, height, data } = current;
+  const ink = new Uint16Array(height), tail = new Uint16Array(height);
+  const tone = (pixels, i) => Math.min(pixels[i], pixels[i + 1], pixels[i + 2]);
+  const lastCenter = FIRST_CENTER + (ROWS - 1) * PITCH;
+  // Notices are right aligned. Look for a new line with bright strokes and
+  // a dark edge across its text, including near its right-hand end.
+  for (let y = lastCenter - 5; y < height - 2; y += 1) {
+    for (let x = width - 150; x < width - 2; x += 1) {
+      const pixel = (y * width + x) * 4;
+      const light = tone(data, pixel);
+      if (light < 135 || light - tone(previous.data, pixel) < 23) continue;
+      if (light - Math.min(tone(data, pixel + 4), tone(data, pixel + width * 4)) < 22) continue;
+      ink[y] += 1;
+      if (x >= width - 37) tail[y] += 1;
+    }
+  }
+  const candidates = [];
+  for (let top = 0; top <= height - PICKUP_HEIGHT; top += 1) {
+    const center = top + lastCenter;
+    let body = 0, end = 0;
+    for (let y = center - 4; y <= center + 4; y += 1) {
+      body += ink[y];
+      end += tail[y];
+    }
+    if (body < 25 || end < 5) continue;
+    const outside = ink[center - 5] + ink[center + 5];
+    candidates.push({ top, score: body + end - outside });
+  }
+  const best = [];
+  for (const { top } of candidates.sort((a, b) => b.score - a.score || b.top - a.top)) {
+    if (best.some(other => Math.abs(other - top) < 8)) continue;
+    best.push(top);
+    if (best.length === 2) break;
+  }
+  return best;
 }
 
 export function pickupRowSimilarity(a, b) {
