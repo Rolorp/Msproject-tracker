@@ -1,11 +1,11 @@
-import { createSession, activeMilliseconds, pauseSession, resumeSession, stopSession, finishSession, fillSessionDetails, MAX_LEVELS_PER_SESSION } from './session.js?v=0.9.2';
-import { experienceToNext } from './experience.js?v=0.9.2';
-import { saveProfile } from './profile.js?v=0.9.2';
-import { emptyState, restoreState } from './state.js?v=0.9.2';
-import { setupImageImport } from './ocr.js?v=0.9.2';
-import { setupScreenCapture } from './screen-capture.js?v=0.9.2';
-import { ATTRIBUTES, CHARACTER_FIELDS, COMBAT_FIELDS, PROGRESS_FIELDS } from './character-fields.js?v=0.9.2';
-import { JOBS, profileClass, classLabel, validClass } from './jobs.js?v=0.9.2';
+import { createSession, activeMilliseconds, pauseSession, resumeSession, stopSession, finishSession, fillSessionDetails, MAX_LEVELS_PER_SESSION } from './session.js?v=0.9.3';
+import { experienceToNext } from './experience.js?v=0.9.3';
+import { saveProfile } from './profile.js?v=0.9.3';
+import { emptyState, restoreState } from './state.js?v=0.9.3';
+import { setupImageImport } from './ocr.js?v=0.9.3';
+import { setupScreenCapture } from './screen-capture.js?v=0.9.3';
+import { ATTRIBUTES, CHARACTER_FIELDS, COMBAT_FIELDS, PROGRESS_FIELDS } from './character-fields.js?v=0.9.3';
+import { JOBS, profileClass, classLabel, validClass } from './jobs.js?v=0.9.3';
 
 const STORAGE_KEY = 'msproject-tracker.v1';
 const $ = id => document.getElementById(id);

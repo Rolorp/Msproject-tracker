@@ -1,11 +1,11 @@
-import { recognizeSessionFrame } from './ocr-image.js?v=0.9.2';
-import { createOcrWorker } from './ocr-worker.js?v=0.9.2';
-import { activeMilliseconds, freshFinishReading, recordLiveProgress } from './session.js?v=0.9.2';
-import { setupCaptureZones } from './screen-zones.js?v=0.9.2';
-import { estimateNextLevel } from './experience.js?v=0.9.2';
-import { CLASSIC_WORLD_LEVEL_CAP } from './classic-world-exp.js?v=0.9.2';
-import { pickupRegions } from './pickup-log.js?v=0.9.2';
-import { setupPickupCapture } from './pickup-capture.js?v=0.9.2';
+import { recognizeSessionFrame } from './ocr-image.js?v=0.9.3';
+import { createOcrWorker } from './ocr-worker.js?v=0.9.3';
+import { activeMilliseconds, freshFinishReading, recordLiveProgress } from './session.js?v=0.9.3';
+import { setupCaptureZones } from './screen-zones.js?v=0.9.3';
+import { estimateNextLevel } from './experience.js?v=0.9.3';
+import { CLASSIC_WORLD_LEVEL_CAP } from './classic-world-exp.js?v=0.9.3';
+import { pickupRegions } from './pickup-log.js?v=0.9.3';
+import { setupPickupCapture } from './pickup-capture.js?v=0.9.3';
 
 const INTERVAL = 3500;
 const FINAL_BALANCE_INTERVAL = 2500;

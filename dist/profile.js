@@ -1,6 +1,6 @@
-import { integer } from './session.js?v=0.9.2';
-import { ATTRIBUTES, COMBAT_FIELDS, PROGRESS_FIELDS } from './character-fields.js?v=0.9.2';
-import { validClass } from './jobs.js?v=0.9.2';
+import { integer } from './session.js?v=0.9.3';
+import { ATTRIBUTES, COMBAT_FIELDS, PROGRESS_FIELDS } from './character-fields.js?v=0.9.3';
+import { validClass } from './jobs.js?v=0.9.3';
 
 function optionalInteger(value, label) {
   return value === null || value === undefined || String(value).trim() === ''
