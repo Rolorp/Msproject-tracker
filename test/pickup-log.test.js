@@ -36,6 +36,29 @@ test('uses a marked region and keeps automatic regions inside captures', () => {
   }
 });
 
+test('keeps the tracked area when the HUD vanishes and excludes a thin black margin', () => {
+  const previous = [{ x0: 2000, x1: 2546, y0: 840, y1: 1410, search: true }];
+  const width = 2560, height = 1440;
+  const data = new Uint8ClampedArray(width * height * 4).fill(200);
+  for (let y = 0; y < height; y += 1) {
+    data.fill(0, (y * width + 2546) * 4, (y + 1) * width * 4);
+  }
+  const frame = { data, width, height };
+  assert.deepEqual(pickupRegions(frame, undefined, previous), previous);
+  assert.equal(pickupRegions(frame).at(-1).x1, 2546);
+});
+
+test('keeps the right edge when a wide strip inside the scene is mostly uniform', () => {
+  const width = 1280, height = 720;
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      data.set(x <= 1028 ? [82, 61, 46, 255] : [49, 54, 60, 255], (y * width + x) * 4);
+    }
+  }
+  assert.equal(pickupRegions({ data, width, height }).at(-1).x1, width);
+});
+
 test('locates new rows past the usual offsets on the right and ignores a stationary background', () => {
   const width = 240, height = 304;
   const clear = { width, height, data: new Uint8ClampedArray(width * height * 4).fill(50) };
@@ -56,6 +79,7 @@ test('locates new rows past the usual offsets on the right and ignores a station
 test('reads positive mesos notices without interpreting EXP, items or broken amounts', () => {
   assert.equal(parsePickupMesos('You have gained mesos (+1,234)'), 1234);
   assert.equal(parsePickupMesos('You have gained mesos (+150)'), 150);
+  assert.equal(parsePickupMesos('You have galmed mes0s (+4)'), 4);
   assert.equal(parsePickupMesos('You received EXP (+150)'), undefined);
   assert.equal(parsePickupMesos('You have gained mesos (+1,23)'), undefined);
   assert.equal(parsePickupMesos('You have gained mesos (+1,2O0)'), undefined);

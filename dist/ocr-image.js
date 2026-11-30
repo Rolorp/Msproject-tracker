@@ -1,9 +1,9 @@
-import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryLabelRegions, inventoryFooterRegions, hudGaugeRegions, hudIdentityBox, hudLevelBox, minimapHeaderRegions } from './ocr-panels.js?v=0.9.4';
-import { extractValues, layoutText, OCR_FIELDS, parseHudExp, parseJoinedHudExp } from './ocr-parser.js?v=0.9.4';
-import { extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, hudExperienceFits, mergeReadings } from './ocr-evidence.js?v=0.9.4';
-import { balanceDigits, resizePixels, panelPixels, trimBalanceBorders } from './ocr-pixels.js?v=0.9.4';
-import { parseClass, parseOcrClass } from './jobs.js?v=0.9.4';
-import { canonicalMapLabel } from './map-catalog.js?v=0.9.4';
+import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryLabelRegions, inventoryFooterRegions, hudGaugeRegions, hudIdentityBox, hudLevelBox, minimapHeaderRegions } from './ocr-panels.js?v=0.9.5';
+import { extractValues, layoutText, OCR_FIELDS, parseHudExp, parseJoinedHudExp } from './ocr-parser.js?v=0.9.5';
+import { extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, hudExperienceFits, mergeReadings } from './ocr-evidence.js?v=0.9.5';
+import { balanceDigits, resizePixels, panelPixels, trimBalanceBorders } from './ocr-pixels.js?v=0.9.5';
+import { parseClass, parseOcrClass } from './jobs.js?v=0.9.5';
+import { canonicalMapLabel } from './map-catalog.js?v=0.9.5';
 
 function imagePixels(image) {
   const canvas = document.createElement('canvas');
@@ -382,7 +382,24 @@ function minimapTextBand(source, box, unit) {
     if (last !== undefined && y - last > unit * .3) break;
   }
   if (first === undefined || first - box.y0 > unit * .85 || last - first < unit * 1.05) return null;
-  return { ...box, y0: first, y1: last };
+  // The white title can end at the buttons well before the blue text strip.
+  // Follow the strip itself so long location names keep their right edge.
+  let right = Math.ceil(box.x1);
+  let gap = 0;
+  for (let x = right; x < Math.min(source.width, box.x1 + unit * 10); x += 1) {
+    let blue = 0, total = 0;
+    for (let y = first + 1; y < last - 1; y += 3) {
+      const i = (y * source.width + x) * 4;
+      const r = source.data[i], g = source.data[i + 1], b = source.data[i + 2];
+      if (g > r + 8 && b > r + 15 && g >= 82) blue += 1;
+      total += 1;
+    }
+    if (total && blue >= total * .48) {
+      right = x + 1;
+      gap = 0;
+    } else if (++gap > unit * .55) break;
+  }
+  return { ...box, x1: right, y0: first, y1: last };
 }
 
 const MINIMAP_TITLE = /^M[I1L]N[I1L]\s*[MN][A4][PF]\b/i;
@@ -844,7 +861,7 @@ async function readFrameBalance(worker, source, getAnalysis, cancelled, { marked
   async function tryCoin(image) {
     if (cancelled()) return result();
     const boxes = detectPanelRegions(image, true, { smallCoins: true, allBalances: true });
-    for (const box of boxes.slice(0, 4)) {
+    for (const box of boxes.slice(0, scanLabels ? 4 : 2)) {
       const reading = await tryBox(originalBox(source, image, box), 'moneda y casilla');
       if (reading) return reading;
     }
@@ -857,7 +874,8 @@ async function readFrameBalance(worker, source, getAnalysis, cancelled, { marked
     if (scaled) return scaled;
   }
   const primary = source.width >= analysis.width ? source : analysis;
-  for (const region of inventoryFooterRegions(primary)) {
+  const footers = inventoryFooterRegions(primary);
+  for (const region of (scanLabels ? footers : footers.slice(0, 4))) {
     if (cancelled()) return result();
     try {
       await worker.setParameters({ tessedit_pageseg_mode: '13', tessedit_char_whitelist: 'MESO05' });
@@ -869,7 +887,7 @@ async function readFrameBalance(worker, source, getAnalysis, cancelled, { marked
       // Try the next footer or fall back to optical landmarks.
     }
   }
-  if ((scanLabels || inventory === 'unreadable') && !cancelled()) {
+  if (scanLabels && !cancelled()) {
     const prepared = prepareImage(source);
     try {
       await worker.setParameters({ tessedit_pageseg_mode: '11', tessedit_char_whitelist: '' });

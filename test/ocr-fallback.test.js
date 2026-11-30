@@ -223,6 +223,9 @@ test('el catálogo elimina el prefijo del icono cuando coinciden calle y mapa', 
   assert.equal(canonicalMapLabel(['IRP) | Victoria Road', 'Kerning City']), 'Victoria Road · Kerning City');
   assert.equal(canonicalMapLabel(['b Victoria Road', 'Kernina Citv']), 'Victoria Road · Kerning City');
   assert.equal(canonicalMapLabel(['b Victoria Road', 'Kernina Citv'], labels), 'Victoria Road · Kerning City');
+  assert.equal(canonicalMapLabel(['K Victoria Road', 'The Held Un No']), 'Victoria Road · The Field Up North of Ellinia');
+  assert.equal(canonicalMapLabel(['K Victoria Road', 'The Field']), undefined);
+  assert.equal(canonicalMapLabel(['Dungeon', 'The Held Un No']), undefined);
   assert.equal(canonicalMapLabel(['P) Kerning City Subway', 'Line 1<Area 2>'], labels), 'Kerning City Subway · Line 1 <Area 2>');
   assert.equal(canonicalMapLabel(['Victoria Road', 'Unknown Town'], labels), undefined);
   assert.equal(canonicalMapLabel(['Victoria Road', 'Ant Tunnel I'], labels), undefined);
@@ -236,6 +239,11 @@ test('el catálogo elimina el prefijo del icono cuando coinciden calle y mapa', 
   assert.equal(canonicalMapLabel(['Victoria Road', 'Bright Coost'], similar), 'Victoria Road · Bright Coast');
   assert.equal(canonicalMapLabel(['Victoria Road', 'Bright Boast'], similar), undefined);
   assert.equal(canonicalMapLabel(['Dungeon', 'Ant Tunel III'], similar), undefined);
+  const sharedPrefix = indexMapLabels([
+    { street_name: 'Victoria Road', name: 'The Field Up North of Ellinia' },
+    { street_name: 'Victoria Road', name: 'The Field Up North of Henesys' }
+  ]);
+  assert.equal(canonicalMapLabel(['K Victoria Road', 'The Held Un No'], sharedPrefix), undefined);
 });
 
 test('lee 267,790 con espacio en el OCR y vuelve a localizar la casilla si se mueve', async () => {

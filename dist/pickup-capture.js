@@ -1,14 +1,15 @@
-import { createOcrWorker } from './ocr-worker.js?v=0.9.4';
-import { panelPixels } from './ocr-pixels.js?v=0.9.4';
-import { PICKUP_WIDTH, PICKUP_HEIGHT, PICKUP_SEARCH_HEIGHT, parsePickupMesos, pickupRows, pickupArrivals, pickupRowBounds, pickupRowSimilarity, pickupStackCandidates } from './pickup-log.js?v=0.9.4';
+import { createOcrWorker } from './ocr-worker.js?v=0.9.5';
+import { panelPixels } from './ocr-pixels.js?v=0.9.5';
+import { PICKUP_WIDTH, PICKUP_HEIGHT, PICKUP_SEARCH_HEIGHT, parsePickupMesos, pickupRows, pickupArrivals, pickupRowBounds, pickupRowSimilarity, pickupStackCandidates } from './pickup-log.js?v=0.9.5';
 
 const SAMPLE_MS = 75;
 const MAX_QUEUE = 24;
+const RECOVER_MS = 5000;
 
 export function pickupTextImage(source, slot, highContrast = false, top = 0) {
   const box = pickupRowBounds(slot, top);
   const pixels = panelPixels(source, { ...box, x0: 35, x1: PICKUP_WIDTH - 2 },
-    { invert: true, whiteText: true, blackPoint: highContrast ? 123 : 75, height: 42 });
+    { invert: true, whiteText: true, blackPoint: highContrast ? 124 : 64, height: 48 });
   const canvas = document.createElement('canvas');
   canvas.width = pixels.width;
   canvas.height = pixels.height;
@@ -62,12 +63,13 @@ export function setupPickupCapture() {
         }
         if (run !== owner || owner.layout !== layout) continue;
         if (unreadable) owner.warningBands.add(band);
-        if (amount !== undefined || anchor) {
+        if (amount !== undefined) {
           if (owner.band === undefined) {
             owner.band = band;
             owner.queue = owner.queue.filter(queued => queued.band === band);
           }
         }
+        if (amount !== undefined || (anchor && owner.band === band)) owner.lastNoticeAt = Date.now();
         if (owner.warningBands.has(owner.band)) owner.incomplete = true;
         if (amount !== undefined && Number.isSafeInteger(owner.total + amount)) {
           owner.total += amount;
@@ -81,12 +83,18 @@ export function setupPickupCapture() {
     }
   }
 
-  function trackStack(band, source, top = 0, previousSource) {
+  function trackStack(band, source, top = 0, previousSource, fresh = false) {
     const rows = pickupRows(source, top);
     const old = previousSource ? pickupRows(previousSource, top) : previous[band];
     previous[band] = rows;
     if (!old) return;
     const change = pickupArrivals(old, rows);
+    const last = rows.length - 1;
+    if (fresh && !change.slots.includes(last) && rows[last] && pickupRowSimilarity(old[last], rows[last]) < .52) {
+      // The changed right-aligned strokes have already localized a fresh
+      // line. Let OCR verify it even when scenery obscures the older rows.
+      change.slots.push(last);
+    }
     if (change.uncertain) {
       run.warningBands.add(band);
       if (run.band === band) run.incomplete = true;
@@ -100,7 +108,7 @@ export function setupPickupCapture() {
     }
     tracked[band] = visibleJobs;
     for (const slot of change.slots) {
-      const newest = slot === rows.length - 1;
+      const newest = slot === last;
       if (run.queue.length >= MAX_QUEUE) {
         const replace = run.band === undefined && (band === run.preferredBand || typeof band === 'number') && newest
           ? run.queue.findIndex(job => job.band !== band && job.band !== run.preferredBand) : -1;
@@ -123,6 +131,14 @@ export function setupPickupCapture() {
         video.videoWidth !== feedWidth || video.videoHeight !== feedHeight) return;
     lastVideoTime = video.currentTime;
     const now = Date.now();
+    if (run.band !== undefined && now - run.lastNoticeAt > RECOVER_MS && !run.queue.length && !processing) {
+      run.band = undefined;
+      run.preferredBand = undefined;
+      previousSearch = undefined;
+      searchTops = [];
+      previous = [];
+      tracked = [];
+    }
     if (run.lastFrameAt && now - run.lastFrameAt > 750) {
       run.incomplete = true;
       previous = [];
@@ -143,6 +159,7 @@ export function setupPickupCapture() {
       if (!searching) trackStack(band, source);
       else {
         if (previousSearch) {
+          let fresh = [];
           if (run.band === undefined) {
             const fixedTops = regions.slice(0, band).map(fixed => (fixed.y0 - region.y0) * height / (region.y1 - region.y0));
             const candidates = pickupStackCandidates(source, previousSearch).map(top => ({
@@ -154,10 +171,11 @@ export function setupPickupCapture() {
             // Keep sampling plausible positions while their OCR jobs run.
             // A second notice may arrive before the first confirms the layout.
             const discovered = candidates.filter(candidate => candidate.fixed < 0).map(candidate => candidate.top);
+            fresh = discovered;
             searchTops = [...new Set([...discovered, ...searchTops])].slice(0, 4);
           }
           const tops = run.band === undefined ? searchTops : [Number(run.band.slice('search:'.length))];
-          for (const top of tops) trackStack(`search:${top}`, source, top, previousSearch);
+          for (const top of tops) trackStack(`search:${top}`, source, top, previousSearch, fresh.includes(top));
         }
         previousSearch = source;
       }
@@ -222,7 +240,7 @@ export function setupPickupCapture() {
   function snapshot(id) {
     if (run?.id !== id || (!run.lastFrameAt && !run.count)) return null;
     return { total: run.total, count: run.count, incomplete: run.incomplete,
-      lastFrameAt: run.lastFrameAt, located: run.band !== undefined };
+      lastFrameAt: run.lastFrameAt, located: run.band !== undefined || run.count > 0 };
   }
 
   async function finish(id) {

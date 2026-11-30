@@ -103,29 +103,34 @@ function framedBox(image, area, minimumWidth, minimumHeight, maximumHeight, dark
     }
   }
   let best = null;
-  for (const top of lines) for (const bottom of lines) {
-    const h = bottom.y - top.y;
-    if (h < minimumHeight || h > maximumHeight) continue;
-    if (Math.abs(top.x0 - bottom.x0) > (top.x1 - top.x0) * .15 || Math.abs(top.x1 - bottom.x1) > (top.x1 - top.x0) * .15) continue;
-    let leftEdge = 0, rightEdge = 0;
-    const left = Math.round((top.x0 + bottom.x0) / 2);
-    const right = Math.round((top.x1 + bottom.x1) / 2) - 1;
-    for (let y = top.y + 2; y < bottom.y - 2; y += 1) {
-      let darkLeft = false, darkRight = false;
-      for (let dx = -2; dx <= 2; dx += 1) {
-        const a = (y * width + Math.max(0, Math.min(width - 1, left + dx))) * 4;
-        const b = (y * width + Math.max(0, Math.min(width - 1, right + dx))) * 4;
-        if (data[a] * .299 + data[a + 1] * .587 + data[a + 2] * .114 < 180) darkLeft = true;
-        if (data[b] * .299 + data[b + 1] * .587 + data[b + 2] * .114 < 180) darkRight = true;
+  let from = 0;
+  for (const top of lines) {
+    while (from < lines.length && lines[from].y - top.y < minimumHeight) from += 1;
+    for (let index = from; index < lines.length; index += 1) {
+      const bottom = lines[index];
+      const h = bottom.y - top.y;
+      if (h > maximumHeight) break;
+      if (Math.abs(top.x0 - bottom.x0) > (top.x1 - top.x0) * .15 || Math.abs(top.x1 - bottom.x1) > (top.x1 - top.x0) * .15) continue;
+      let leftEdge = 0, rightEdge = 0;
+      const left = Math.round((top.x0 + bottom.x0) / 2);
+      const right = Math.round((top.x1 + bottom.x1) / 2) - 1;
+      for (let y = top.y + 2; y < bottom.y - 2; y += 1) {
+        let darkLeft = false, darkRight = false;
+        for (let dx = -2; dx <= 2; dx += 1) {
+          const a = (y * width + Math.max(0, Math.min(width - 1, left + dx))) * 4;
+          const b = (y * width + Math.max(0, Math.min(width - 1, right + dx))) * 4;
+          if (data[a] * .299 + data[a + 1] * .587 + data[a + 2] * .114 < 180) darkLeft = true;
+          if (data[b] * .299 + data[b + 1] * .587 + data[b + 2] * .114 < 180) darkRight = true;
+        }
+        if (darkLeft) leftEdge += 1;
+        if (darkRight) rightEdge += 1;
       }
-      if (darkLeft) leftEdge += 1;
-      if (darkRight) rightEdge += 1;
+      if (leftEdge / (h - 4) < .5 || rightEdge / (h - 4) < .5) continue;
+      const margin = wallet ? Math.min(3, Math.max(1, Math.round(h * .11))) : 3;
+      const box = { x0: Math.max(top.x0, bottom.x0) + 2, x1: Math.min(top.x1, bottom.x1) - 2, y0: top.y + margin, y1: bottom.y - margin };
+      const score = (box.x1 - box.x0) * (box.y1 - box.y0);
+      if (!best || score > best.score) best = { ...box, score };
     }
-    if (leftEdge / (h - 4) < .5 || rightEdge / (h - 4) < .5) continue;
-    const margin = wallet ? Math.min(3, Math.max(1, Math.round(h * .11))) : 3;
-    const box = { x0: Math.max(top.x0, bottom.x0) + 2, x1: Math.min(top.x1, bottom.x1) - 2, y0: top.y + margin, y1: bottom.y - margin };
-    const score = (box.x1 - box.x0) * (box.y1 - box.y0);
-    if (!best || score > best.score) best = { ...box, score };
   }
   return best;
 }

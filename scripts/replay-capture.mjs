@@ -33,7 +33,7 @@ function syntheticCapture(hud, inventory) {
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('2d');
   let heartbeat;
-  window.renderReplay = ({ width, height, windowed, walletX, amount }) => {
+  window.renderReplay = ({ width, height, windowed, walletX, amount, longMap, notices }) => {
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
     const scale = Math.min(width / hud.width, height / hud.height) * (windowed ? .78 : 1);
@@ -45,6 +45,48 @@ function syntheticCapture(hud, inventory) {
     context.translate(x, y);
     context.scale(scale, scale);
     context.drawImage(hud, 0, 0);
+    if (longMap) {
+      context.fillStyle = '#98bbcc';
+      context.fillRect(184, 8, 64, 20);
+      context.fillRect(46, 28, 202, 39);
+      context.fillStyle = '#f9fafb';
+      context.font = 'bold 11px DejaVu Sans, sans-serif';
+      context.textAlign = 'left';
+      context.fillText('Victoria Road', 55, 43);
+      context.fillText('The Field Up North of Ellinia', 55, 57);
+    }
+    if (notices) {
+      const foliage = context.createLinearGradient(1000, 430, 1270, 640);
+      for (const [offset, color] of [[0, '#204327'], [.23, '#80aa45'], [.4, '#625526'], [.7, '#2d6020'], [1, '#a9b25a']]) {
+        foliage.addColorStop(offset, color);
+      }
+      context.fillStyle = foliage;
+      context.fillRect(1030, 405, 241, 310);
+      for (let i = 0; i < 84; i += 1) {
+        const column = 1040 + (i * 17 + notices.length * 3) % 221;
+        const row = 410 + (i * 43) % 282;
+        context.strokeStyle = i % 3 ? '#41672d' : '#b2b672';
+        context.lineWidth = i % 4 + 1;
+        context.beginPath();
+        context.moveTo(column, row);
+        context.lineTo(Math.min(column + 10, 1270), row + 27);
+        context.stroke();
+      }
+      context.fillStyle = '#121415';
+      context.fillRect(1272, 0, 8, 720);
+      context.font = '11px DejaVu Sans, sans-serif';
+      context.textAlign = 'right';
+      context.lineWidth = 1.5;
+      for (const [index, label] of notices.entries()) {
+        const line = 578 - (notices.length - 1 - index) * 14;
+        context.globalAlpha = index === notices.length - 1 ? .92 : .68;
+        context.strokeStyle = '#21281b';
+        context.fillStyle = '#f9fbf6';
+        context.strokeText(label, 1268, line);
+        context.fillText(label, 1268, line);
+      }
+      context.globalAlpha = 1;
+    }
     if (amount !== undefined) {
       context.drawImage(inventory, walletX, 160);
       context.textAlign = 'right';
@@ -127,7 +169,7 @@ try {
   for (const [width, height] of resolutions) {
     if (process.argv.length > 2 && !process.argv.includes(String(width))) continue;
     for (const windowed of [false, true]) {
-      const mode = { width, height, windowed };
+      const mode = { width, height, windowed, longMap: width === 2560 };
       const label = `${width}×${height} ${windowed ? 'ventana desplazada' : 'pantalla completa'}`;
       await evaluate('document.getElementById("start-form").reset()');
       await draw({ ...mode, walletX: windowed ? 977 : 532, amount: '267,790' });
@@ -138,7 +180,8 @@ try {
           return state.level && state.exp && state.mesos && state.character && state.specialization && state.mapConfirmed && state;
         }, label);
         assert.deepEqual(values, { level: '46', exp: '82689', mesos: '267790', character: 'MaplePilot7',
-          job: 'Magician', specialization: 'Wizard (Fire/Poison)', map: 'Victoria Road · Kerning City', mapConfirmed: true }, label);
+          job: 'Magician', specialization: 'Wizard (Fire/Poison)',
+          map: mode.longMap ? 'Victoria Road · The Field Up North of Ellinia' : 'Victoria Road · Kerning City', mapConfirmed: true }, label);
         if (width === 2560) {
           await waitFor(() => evaluate('!document.getElementById("screen-read").disabled'), `${label} listo para mover el inventario`);
           await draw({ ...mode, walletX: 183, amount: '174,370' });
@@ -149,24 +192,37 @@ try {
             return state.mesos !== values.mesos && state.mesos;
           }, `${label} con el inventario movido`);
           assert.equal(moved, '174370', label);
-          if (windowed) {
-            await waitFor(() => evaluate('!document.getElementById("screen-read").disabled'), `${label} con la segunda lectura completa`);
-            await evaluate('document.getElementById("start-form").requestSubmit()');
-            await waitFor(() => evaluate('document.getElementById("status").textContent === "En curso"'), 'inicio de sesión');
-            await draw(mode);
-            await delay(2300);
-            await click('stop');
-            const finish = 'document.getElementById("finish-form")';
-            await waitFor(() => evaluate(`!${finish}.hidden && ${finish}.elements.mesos.value === ''`), 'saldo final pendiente');
-            await draw({ ...mode, walletX: 977, amount: '0' });
-            await waitFor(() => evaluate(`${finish}.elements.mesos.value === '0' && ${finish}.elements.exp.value === '82689'`),
-              'saldo final leído al abrir el inventario');
-            await evaluate(`${finish}.requestSubmit()`);
-            const saved = await waitFor(() => evaluate('JSON.parse(localStorage.getItem("msproject-tracker.v1")).history[0]'), 'resultado guardado');
-            assert.equal(saved.netMesos, -174370, 'saldo neto al guardar con saldo final cero');
+          await waitFor(() => evaluate('!document.getElementById("screen-read").disabled'), `${label} con la segunda lectura completa`);
+          await evaluate('document.getElementById("start-form").requestSubmit()');
+          await waitFor(() => evaluate('document.getElementById("status").textContent === "En curso"'), 'inicio de sesión');
+          await draw({ ...mode, notices: [] });
+          await delay(500);
+          const notices = [];
+          for (const line of ['You received EXP (+2)', 'You received EXP (+2)', 'You have gained mesos (+4)',
+            'Snail Shell x1 earned. (Etc)', 'You have gained mesos (+4)']) {
+            notices.push(line);
+            await draw({ ...mode, notices });
+            await delay(240);
           }
+          await waitFor(() => evaluate('document.getElementById("screen-pickups").textContent === "8"'),
+            `${label} con dos avisos de +4`);
+          await delay(800);
+          assert.equal(await evaluate('document.getElementById("screen-pickups").textContent'), '8', `${label} sin duplicar los avisos visibles`);
+          await click('stop');
+          const finish = 'document.getElementById("finish-form")';
+          await waitFor(() => evaluate(`!${finish}.hidden && ${finish}.elements.mesos.value === ''`), 'saldo final pendiente');
+          await draw({ ...mode, walletX: 977, amount: '0' });
+          await waitFor(() => evaluate(`${finish}.elements.mesos.value === '0' && ${finish}.elements.exp.value === '82689'`),
+            'saldo final leído al abrir el inventario');
+          const history = 'JSON.parse(localStorage.getItem("msproject-tracker.v1")).history';
+          const historyLength = await evaluate(`${history}.length`);
+          await evaluate(`${finish}.requestSubmit()`);
+          const saved = await waitFor(() => evaluate(`${history}.length === ${historyLength + 1} && ${history}[0]`), 'resultado guardado');
+          assert.equal(saved.netMesos, -174370, 'saldo neto al guardar con saldo final cero');
+          assert.equal(saved.pickupSummary.mesos, 8);
+          assert.equal(saved.pickupSummary.notices, 2);
         }
-        console.log(`${label} · EXP, nombre, mapa y saldo verificados`);
+        console.log(`${label} · EXP, nombre, mapa y saldo verificados${width === 2560 ? ' · dos recogidas de +4 sin duplicados' : ''}`);
       } catch (error) {
         console.error(label, await read(), await evaluate('document.getElementById("screen-review").textContent'));
         throw error;

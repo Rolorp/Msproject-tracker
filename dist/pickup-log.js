@@ -1,4 +1,4 @@
-import { hudGaugeRegions } from './ocr-panels.js?v=0.9.4';
+import { hudGaugeRegions } from './ocr-panels.js?v=0.9.5';
 
 export const PICKUP_WIDTH = 240;
 export const PICKUP_HEIGHT = 92;
@@ -13,6 +13,15 @@ function desktopEdge({ data, width }, bottom, scale, right) {
   const rows = [.33, .66, 1.05, 1.72, 2.4].map(offset => Math.max(0, Math.floor(bottom - 100 * scale * offset)));
   const outside = right ? width - 1 : 0;
   const step = right ? -1 : 1;
+  const reference = (rows[0] * width + outside) * 4;
+  // A flat dark strip can be desktop padding. A run of similar columns
+  // in the scene itself, even a very wide one, is not a window boundary.
+  const padded = rows.every(y => {
+    const pixel = (y * width + outside) * 4;
+    return [0, 1, 2].every(channel => data[pixel + channel] < 55 &&
+      Math.abs(data[pixel + channel] - data[reference + channel]) <= 7);
+  });
+  if (!padded) return right ? width : 0;
   const matches = x => rows.every(y => {
     const edge = (y * width + outside) * 4;
     const pixel = (y * width + x) * 4;
@@ -21,13 +30,14 @@ function desktopEdge({ data, width }, bottom, scale, right) {
   let x = outside;
   while (Math.abs(outside - x) < width * .47 && matches(x)) x += step;
   const margin = Math.abs(outside - x);
-  if (margin <= 12 * scale || margin >= width * .47) return right ? width : 0;
+  if (margin <= 4 * scale || margin >= width * .47) return right ? width : 0;
   return right ? x + 1 : x;
 }
 
-export function pickupRegions(frame, marked) {
+export function pickupRegions(frame, marked, previous) {
   if (marked) return [marked];
   const hud = hudGaugeRegions(frame) ?? hudGaugeRegions(frame, .73);
+  if (!hud && previous?.length) return previous;
   const gap = hud && (hud.exp.x1 - hud.exp.x0) / 1.14;
   const hudScale = gap > 30 ? gap / 103 : Math.min(frame.width / 1280, frame.height / 720);
   const estimatedBottom = hud ? hud.exp.y1 + gap * .18 : frame.height;
@@ -55,7 +65,9 @@ export function pickupRowBounds(slot, top = 0) {
 export function pickupRows({ data, width }, top = 0) {
   const light = (x, y) => {
     const p = (y * width + x) * 4;
-    return (data[p] + data[p + 1] * 2 + data[p + 2]) / 4;
+    // The gray glyphs contribute in all channels. Bright foliage alone
+    // should contribute much less than the text laid over it.
+    return Math.min(data[p], data[p + 1], data[p + 2]);
   };
 
   return Array.from({ length: ROWS }, (_, slot) => {
@@ -69,7 +81,7 @@ export function pickupRows({ data, width }, top = 0) {
         for (let dx = 0; dx <= 1; dx += 1) {
           const value = light(x + dx, y);
           const dark = Math.min(light(x + dx - 1, y), light(x + dx + 1, y), light(x + dx, y - 1), light(x + dx, y + 1));
-          if (value >= 106 && value - dark >= 34) { ink = true; break; }
+          if (value >= 94 && value - dark >= 27) { ink = true; break; }
         }
         if (ink) {
           mask[(y - y0) * 72 + cell] = 1;
@@ -92,7 +104,7 @@ export function pickupStackCandidates(current, previous) {
     for (let x = width - 150; x < width - 2; x += 1) {
       const pixel = (y * width + x) * 4;
       const light = tone(data, pixel);
-      if (light < 135 || light - tone(previous.data, pixel) < 23) continue;
+      if (light < 107 || light - tone(previous.data, pixel) < 22) continue;
       if (light - Math.min(tone(data, pixel + 4), tone(data, pixel + width * 4)) < 22) continue;
       ink[y] += 1;
       if (x >= width - 37) tail[y] += 1;
@@ -163,7 +175,7 @@ export function pickupArrivals(previous, current) {
 
 export function parsePickupMesos(text) {
   const compact = String(text).normalize('NFKC').toLowerCase().replace(/\s+/g, '');
-  const match = compact.match(/^[yvt]ouhavegainedmes[o0][s5][.:]?[(\[]?\+(\d[\d,.]*)[)\]]?[.!]?$/);
+  const match = compact.match(/^[yvt]ouhavega[i1l](?:n|m)edmes[o0][s5][.:]?[(\[]?\+(\d[\d,.]*)[)\]]?[.!]?$/);
   if (!match || !/^(?:\d+|\d{1,3}([,.])\d{3}(?:\1\d{3})*)$/.test(match[1])) return undefined;
   const amount = Number(match[1].replace(/[,.]/g, ''));
   return Number.isSafeInteger(amount) && amount > 0 ? amount : undefined;

@@ -1,11 +1,11 @@
-import { createSession, activeMilliseconds, pauseSession, resumeSession, stopSession, finishSession, fillSessionDetails, sameCharacterName, MAX_LEVELS_PER_SESSION } from './session.js?v=0.9.4';
-import { experienceToNext } from './experience.js?v=0.9.4';
-import { saveProfile } from './profile.js?v=0.9.4';
-import { emptyState, restoreState } from './state.js?v=0.9.4';
-import { setupImageImport } from './ocr.js?v=0.9.4';
-import { setupScreenCapture } from './screen-capture.js?v=0.9.4';
-import { ATTRIBUTES, CHARACTER_FIELDS, COMBAT_FIELDS, PROGRESS_FIELDS } from './character-fields.js?v=0.9.4';
-import { JOBS, profileClass, classLabel, validClass } from './jobs.js?v=0.9.4';
+import { createSession, activeMilliseconds, pauseSession, resumeSession, stopSession, finishSession, fillSessionDetails, sameCharacterName, MAX_LEVELS_PER_SESSION } from './session.js?v=0.9.5';
+import { experienceToNext } from './experience.js?v=0.9.5';
+import { saveProfile } from './profile.js?v=0.9.5';
+import { emptyState, restoreState } from './state.js?v=0.9.5';
+import { setupImageImport } from './ocr.js?v=0.9.5';
+import { setupScreenCapture } from './screen-capture.js?v=0.9.5';
+import { ATTRIBUTES, CHARACTER_FIELDS, COMBAT_FIELDS, PROGRESS_FIELDS } from './character-fields.js?v=0.9.5';
+import { JOBS, profileClass, classLabel, validClass } from './jobs.js?v=0.9.5';
 
 const STORAGE_KEY = 'msproject-tracker.v1';
 const $ = id => document.getElementById(id);
@@ -269,7 +269,7 @@ function applyScreenValues(values) {
   if (session && session.status !== 'finishing') return '';
   if (!session) {
     setCaptureField(form.elements.character, values.name);
-    setCaptureField(form.elements.map, values.map);
+    if (values.mapConfirmed !== false) setCaptureField(form.elements.map, values.map);
     if (values.job && validClass(values.job, values.specialization)) {
       setCaptureField(form.elements.job, values.job);
       if (form.elements.job.value === values.job) setCaptureField(form.elements.specialization, values.specialization);
