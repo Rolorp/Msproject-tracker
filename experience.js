@@ -1,4 +1,4 @@
-import { EXP_TO_NEXT } from './classic-world-exp.js?v=0.9.1';
+import { EXP_TO_NEXT } from './classic-world-exp.js?v=0.9.2';
 
 export function experienceToNext(level) {
   return Number.isSafeInteger(level) && level >= 1 ? EXP_TO_NEXT[level] : undefined;
