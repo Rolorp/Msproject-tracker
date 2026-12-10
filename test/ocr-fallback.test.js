@@ -227,6 +227,10 @@ test('el catálogo elimina el prefijo del icono cuando coinciden calle y mapa', 
   assert.equal(canonicalMapLabel(['K Victoria Road', 'The Field']), undefined);
   assert.equal(canonicalMapLabel(['Dungeon', 'The Held Un No']), undefined);
   assert.equal(canonicalMapLabel(['P) Kerning City Subway', 'Line 1<Area 2>'], labels), 'Kerning City Subway · Line 1 <Area 2>');
+  for (const suffix of ['III', 'Ill', 'II|', '|||']) {
+    assert.equal(canonicalMapLabel(['Shallow Passage', 'Forgotten Entrance ' + suffix]), 'Shallow Passage · Forgotten Entrance III');
+  }
+  assert.equal(canonicalMapLabel(['Shallow Passage', 'Forgotten Entrance']), undefined);
   assert.equal(canonicalMapLabel(['Victoria Road', 'Unknown Town'], labels), undefined);
   assert.equal(canonicalMapLabel(['Victoria Road', 'Ant Tunnel I'], labels), undefined);
   assert.equal(canonicalMapLabel(['Kerning City Subway', 'Line 1 <Area 8>'], labels), undefined);
@@ -359,7 +363,7 @@ test('continúa buscando la cifra de EXP cuando la zona marcada solo devuelve un
     const zones = { exp: { x0: 746, x1: 778, y0: 700, y1: 714 } };
     const result = await recognizeSessionFrame(worker, source, () => false, false, false, zones);
     assert.equal(result.exp, 85921);
-    assert.equal(result.expPercent, undefined);
+    assert.equal(result.expPercent, 16.83);
     assert.equal(result.expMarked, undefined);
     let parameters, scanned = false, faintDigits = false;
     worker.setParameters = async assignment => { parameters = assignment; };

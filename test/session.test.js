@@ -56,6 +56,22 @@ test('confirma un nivel nuevo antes de actualizar la tasa con la tabla local', (
   assert.equal(staleLevel.exp, accepted.exp);
 });
 
+test('mantiene el nivel y la tasa si desaparece la insignia y confirma cambios en fotogramas distintos', () => {
+  const session = createSession({ ...initial, level: 48, exp: 154000 }, 1000, 'badge');
+  const first = recordLiveProgress({}, { level: 48, exp: 154997 }, session, 61_000);
+  const updated = recordLiveProgress(first, { exp: 155000, expPercent: 25.64 }, session, 62_000);
+  assert.equal(updated.exp.level, 48);
+  assert.equal(updated.exp.value, 155000);
+  assert.ok(updated.exp.rate > 0);
+  for (const reading of [{ exp: 155000, expPercent: 4 }, { exp: 155 }, {}, { exp: 200000 }]) {
+    assert.equal(recordLiveProgress(updated, reading, session, 63_000).exp, updated.exp);
+  }
+  const pending = recordLiveProgress(updated, { level: 49, exp: 20 }, session, 64_000);
+  const gap = recordLiveProgress(pending, { mesos: 4000 }, session, 65_000);
+  assert.equal(gap.pendingLevel, 49);
+  assert.equal(recordLiveProgress(gap, { level: 49, exp: 35 }, session, 66_000).exp.level, 49);
+});
+
 test('estima el siguiente nivel con la EXP absoluta y el ritmo mostrado', () => {
   const estimate = estimateNextLevel(46, 111_402, 200_000);
   assert.deepEqual(estimate, { level: 47, remainingExp: 399_018, minutes: 119.7054 });

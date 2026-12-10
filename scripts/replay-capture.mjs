@@ -36,6 +36,11 @@ function syntheticCapture(hud, inventory) {
   let track;
   let frame = 0;
   let manualCadence = false;
+  const processor = window.MediaStreamTrackProcessor;
+  const present = HTMLVideoElement.prototype.requestVideoFrameCallback;
+  HTMLVideoElement.prototype.requestVideoFrameCallback = function (callback) {
+    return present.call(this, (...args) => { if (!window.suspendPresentation) callback(...args); });
+  };
   const startInterval = window.setInterval.bind(window);
   // Simulate a throttled tab. Let the video's real frame callback deliver
   // each explicit frame without the fast polling fallback intervening.
@@ -53,7 +58,8 @@ function syntheticCapture(hud, inventory) {
     manualCadence = milliseconds === 0;
     if (milliseconds) heartbeat = startInterval(window.pushReplayFrame, milliseconds);
   };
-  window.renderReplay = ({ width, height, windowed, walletX, amount, longMap, notices }) => {
+  window.renderReplay = ({ width, height, windowed, walletX, amount, longMap, clippedMap, hideLevel, expGain, notices }) => {
+    window.MediaStreamTrackProcessor = windowed ? undefined : processor;
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
     const scale = Math.min(width / hud.width, height / hud.height) * (windowed ? .78 : 1);
@@ -74,6 +80,32 @@ function syntheticCapture(hud, inventory) {
       context.textAlign = 'left';
       context.fillText('Victoria Road', 55, 43);
       context.fillText('The Field Up North of Ellinia', 55, 57);
+    }
+    if (clippedMap) {
+      context.fillStyle = '#363b30';
+      context.fillRect(0, 0, 270, 75);
+      // Expanded map with its title above the crop and a dark icon at the left.
+      context.fillStyle = '#98bbcc';
+      context.fillRect(0, 0, 255, 48);
+      context.fillStyle = '#284451';
+      context.fillRect(5, 6, 34, 34);
+      context.font = 'bold 12px DejaVu Sans, sans-serif';
+      context.fillStyle = 'white';
+      context.textAlign = 'left';
+      context.fillText('Shallow Passage', 47, 21);
+      context.fillText('Forgotten Entrance III', 47, 36);
+    }
+    if (hideLevel) {
+      context.fillStyle = '#24282c';
+      context.fillRect(300, 688, 37, 32);
+    }
+    if (expGain) {
+      context.fillStyle = '#24282c';
+      context.fillRect(679, 687, 122, 15);
+      context.font = 'bold 10px DejaVu Sans, sans-serif';
+      context.textAlign = 'left';
+      context.fillStyle = 'white';
+      context.fillText('EXP. 85,921 [16.83%]', 680, 699);
     }
     if (notices) {
       const foliage = context.createLinearGradient(1000, 430, 1270, 640);
@@ -194,7 +226,7 @@ try {
   for (const [width, height] of resolutions) {
     if (requestedWidths.length && !requestedWidths.includes(String(width))) continue;
     for (const windowed of [false, true]) {
-      const mode = { width, height, windowed, longMap: width === 2560 };
+      const mode = { width, height, windowed, longMap: width === 2560, clippedMap: width === 2560 && windowed };
       const label = `${width}×${height} ${windowed ? 'ventana desplazada' : 'pantalla completa'}`;
       const slow = windowed || process.argv.includes('--slow');
       await evaluate('document.getElementById("start-form").reset()');
@@ -207,7 +239,7 @@ try {
         }, label);
         assert.deepEqual(values, { level: '46', exp: '82689', mesos: '267790', character: 'MaplePilot7',
           job: 'Magician', specialization: 'Wizard (Fire/Poison)',
-          map: mode.longMap ? 'Victoria Road · The Field Up North of Ellinia' : 'Victoria Road · Kerning City', mapConfirmed: true }, label);
+          map: mode.clippedMap ? 'Shallow Passage · Forgotten Entrance III' : mode.longMap ? 'Victoria Road · The Field Up North of Ellinia' : 'Victoria Road · Kerning City', mapConfirmed: true }, label);
         if (width === 2560) {
           await waitFor(() => evaluate('!document.getElementById("screen-read").disabled'), `${label} listo para mover el inventario`);
           await draw({ ...mode, walletX: 183, amount: '174,370' });
@@ -224,12 +256,13 @@ try {
           await draw({ ...mode, notices: [] });
           await delay(500);
           if (slow) await evaluate('window.setReplayFrameInterval(0)');
+          if (slow && !windowed) await evaluate('window.suspendPresentation = true');
           const notices = [];
           for (const line of ['You received EXP (+2)', 'You received EXP (+2)', 'You have gained mesos (+4)',
             'Snail Shell x1 earned. (Etc)', 'You have gained mesos (+4)']) {
             if (slow) await delay(1150);
             notices.push(line);
-            await draw({ ...mode, notices });
+            await draw({ ...mode, notices, hideLevel: true, expGain: true });
             if (slow) await evaluate('window.pushReplayFrame()');
             else await delay(240);
           }
@@ -238,11 +271,19 @@ try {
           await delay(800);
           assert.equal(await evaluate('document.getElementById("screen-pickups").textContent'), '8', `${label} sin duplicar los avisos visibles`);
           if (slow) await evaluate('window.setReplayFrameInterval(65)');
+          await evaluate('window.suspendPresentation = false');
+          await waitFor(() => evaluate('!document.getElementById("screen-read").disabled'), 'lectura disponible');
+          await click('screen-read');
+          await waitFor(() => evaluate('!document.getElementById("screen-read").disabled'), 'lectura con el nivel tapado');
+          assert.match(await evaluate('document.getElementById("screen-exp").textContent'), /Nv\. 46 · 85\.?921/);
+          if (mode.clippedMap) assert.equal((await read()).map, 'Shallow Passage · Forgotten Entrance III');
+          await draw({ ...mode, expGain: true });
+          await delay(240);
           await click('stop');
           const finish = 'document.getElementById("finish-form")';
           await waitFor(() => evaluate(`!${finish}.hidden && ${finish}.elements.mesos.value === ''`), 'saldo final pendiente');
-          await draw({ ...mode, walletX: 977, amount: '0' });
-          await waitFor(() => evaluate(`${finish}.elements.mesos.value === '0' && ${finish}.elements.exp.value === '82689'`),
+          await draw({ ...mode, walletX: 977, amount: '0', expGain: true });
+          await waitFor(() => evaluate(`${finish}.elements.mesos.value === '0' && ${finish}.elements.exp.value === '85921'`),
             'saldo final leído al abrir el inventario');
           const history = 'JSON.parse(localStorage.getItem("msproject-tracker.v1")).history';
           const historyLength = await evaluate(`${history}.length`);
@@ -253,7 +294,7 @@ try {
           assert.equal(saved.pickupSummary.notices, 2);
           if (slow) assert.equal(saved.pickupSummary.partial, true, 'los huecos de vídeo quedan registrados');
         }
-        console.log(`${label} · EXP, nombre, mapa y saldo verificados${width === 2560 ? ' · dos recogidas de +4 sin duplicados' : ''}${width === 2560 && slow ? ' · fotogramas separados por al menos 1,15 s' : ''}`);
+        console.log(`${label} · EXP, nombre, mapa y saldo verificados${width === 2560 ? ' · dos recogidas de +4 sin duplicados y EXP 85.921 con nivel tapado' : ''}${width === 2560 && slow ? ' · fotogramas separados por al menos 1,15 s' : ''}`);
       } catch (error) {
         const status = await evaluate(`['screen-review', 'screen-pickups', 'screen-pickups-status']
           .map(id => document.getElementById(id).textContent)`);

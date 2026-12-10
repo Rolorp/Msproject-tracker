@@ -1,4 +1,4 @@
-import { hudGaugeRegions } from './ocr-panels.js?v=0.9.6';
+import { hudGaugeRegions } from './ocr-panels.js?v=0.9.7';
 
 export const PICKUP_WIDTH = 240;
 export const PICKUP_HEIGHT = 92;
@@ -163,6 +163,10 @@ export function pickupArrivals(previous, current) {
   }
   let shift = best.shift;
   let uncertain = false;
+  if (!shift && best.matched && !previous.at(-1) && current.at(-1)) {
+    // Older rows can stay in place while the empty bottom line is filled.
+    return { shift: 0, slots: [ROWS - 1], uncertain: false };
+  }
   if (!shift && !best.matched && current.at(-1)) {
     if (previous.every(row => !row)) {
       if (current.some(row => !row)) shift = ROWS;
@@ -174,9 +178,12 @@ export function pickupArrivals(previous, current) {
 }
 
 export function parsePickupMesos(text) {
-  const compact = String(text).normalize('NFKC').toLowerCase().replace(/\s+/g, '');
-  const match = compact.match(/^[yvt]ouhavega[i1l](?:n|m)edmes[o0][s5][.:]?[(\[]?\+(\d[\d,.]*)[)\]]?[.!]?$/);
-  if (!match || !/^(?:\d+|\d{1,3}([,.])\d{3}(?:\1\d{3})*)$/.test(match[1])) return undefined;
+  const normalized = String(text).normalize('NFKC').toLowerCase().trim();
+  const compact = normalized.replace(/\s+/g, '');
+  const match = compact.match(/ga[i1l](?:n|m)edmes[o0][s5][.:]?[(\[]?\+(\d[\d,.]*)[)\]]?[.!]?$/);
+  if (!match || match.index && !compact.slice(0, match.index).endsWith('have') &&
+      !/\bga[i1l](?:n|m)ed\s*mes/.test(normalized)) return undefined;
+  if (!/^(?:\d+|\d{1,3}([,.])\d{3}(?:\1\d{3})*)$/.test(match[1])) return undefined;
   const amount = Number(match[1].replace(/[,.]/g, ''));
   return Number.isSafeInteger(amount) && amount > 0 ? amount : undefined;
 }

@@ -1,11 +1,11 @@
-import { recognizeSessionFrame } from './ocr-image.js?v=0.9.6';
-import { createOcrWorker } from './ocr-worker.js?v=0.9.6';
-import { activeMilliseconds, freshFinishReading, recordLiveProgress, sameCharacterName } from './session.js?v=0.9.6';
-import { setupCaptureZones } from './screen-zones.js?v=0.9.6';
-import { estimateNextLevel } from './experience.js?v=0.9.6';
-import { CLASSIC_WORLD_LEVEL_CAP } from './classic-world-exp.js?v=0.9.6';
-import { pickupRegions } from './pickup-log.js?v=0.9.6';
-import { setupPickupCapture } from './pickup-capture.js?v=0.9.6';
+import { recognizeSessionFrame } from './ocr-image.js?v=0.9.7';
+import { createOcrWorker } from './ocr-worker.js?v=0.9.7';
+import { activeMilliseconds, freshFinishReading, recordLiveProgress, sameCharacterName } from './session.js?v=0.9.7';
+import { setupCaptureZones } from './screen-zones.js?v=0.9.7';
+import { estimateNextLevel } from './experience.js?v=0.9.7';
+import { CLASSIC_WORLD_LEVEL_CAP } from './classic-world-exp.js?v=0.9.7';
+import { pickupRegions } from './pickup-log.js?v=0.9.7';
+import { setupPickupCapture } from './pickup-capture.js?v=0.9.7';
 
 const INTERVAL = 3500;
 const FINAL_BALANCE_INTERVAL = 2500;
@@ -53,7 +53,7 @@ export function setupScreenCapture(getSession, applyValues) {
   const status = $('screen-status');
   const finalMesos = $('finish-form').elements.mesos;
   const finalMesosStatus = $('finish-mesos-status');
-  const pickups = setupPickupCapture();
+  const pickups = setupPickupCapture(refresh);
   let connection = null;
   let permissionRequest = null;
   let previousSession = null;
@@ -79,10 +79,11 @@ export function setupScreenCapture(getSession, applyValues) {
 
   function renderDiagnostics(tracking) {
     const age = capturedAt => Math.max(0, Math.floor((Date.now() - capturedAt) / 1000));
-    const detectedExp = diagnosis?.expSource;
+    const detectedExp = diagnosis?.expSource && (!tracking || live.exp?.capturedAt === diagnosis.capturedAt);
     const balanceAt = diagnosis?.balanceCapturedAt ?? diagnosis?.capturedAt;
     const expText = detectedExp
       ? `Barra inferior${diagnosis.expMarked ? ' · zona marcada' : ''} · EXP leída hace ${age(diagnosis.capturedAt)} s`
+      : tracking && live.exp ? `Última EXP confirmada ${FORMAT.format(live.exp.value)} · hace ${age(live.exp.capturedAt)} s`
       : 'Número de EXP pendiente · comprueba la barra o pulsa Marcar zonas';
     const mesosText = diagnosis?.inventory === 'read'
       ? `Saldo leído hace ${age(balanceAt)} s`
@@ -106,7 +107,7 @@ export function setupScreenCapture(getSession, applyValues) {
       : connection ? 'Pendiente · deja visible la barra inferior o marca Nombre y clase' : 'Pendiente de captura';
     for (const [id, text, ready] of [
       ['capture-window-state', windowText, connection?.frameState === 'received'],
-      ['capture-exp-state', (connection ? expText : 'Pendiente de captura') + (tracking && !detectedExp ? previous(live.exp) : ''), !!detectedExp && recent(diagnosis.capturedAt)],
+      ['capture-exp-state', connection ? expText : 'Pendiente de captura', !!detectedExp && recent(diagnosis.capturedAt)],
       ['capture-mesos-state', (connection ? mesosText : 'Pendiente de captura') + (tracking && diagnosis?.inventory !== 'read' ? previous(live.mesos) : ''), diagnosis?.inventory === 'read' && recent(balanceAt)],
       ['capture-character-state', characterText, !!identity && !missing],
       ['capture-map-state', location?.map
@@ -190,11 +191,11 @@ export function setupScreenCapture(getSession, applyValues) {
       const hours = activeMilliseconds(session, Date.now()) / 3_600_000;
       const pickupRate = pickedUp?.count && !warmingUp ? ` · ${FORMAT.format(pickedUp.total / hours)} mesos/h` : '';
       $('screen-pickups').textContent = pickedUp?.count ? `${FORMAT.format(pickedUp.total)}${pickupRate}` : 'Sin avisos de mesos detectados';
+      const unreadable = pickedUp?.lastUnreadableAt > (pickedUp?.lastPickupAt ?? 0) && Date.now() - pickedUp.lastUnreadableAt < 5000;
+      const pickupInfo = unreadable ? 'Aviso de mesos visible · cifra sin confirmar' : pickedUp?.count ? `Última recogida ${TIME.format(pickedUp.lastPickupAt)}` : 'Buscando un aviso «You have gained mesos»';
       $('screen-pickups-status').textContent = session.status === 'paused' ? 'En pausa' : !connection
         ? 'Comparte la ventana para leer los avisos.' : !pickedUp?.lastFrameAt || Date.now() - pickedUp.lastFrameAt > 2500
-          ? 'Esperando fotogramas de la ventana' : pickedUp.incomplete
-            ? 'Vídeo recibido · recuento parcial' : pickedUp.located
-              ? 'Leyendo los avisos de recogida' : 'Vídeo recibido · buscando avisos de recogida';
+          ? 'Esperando fotogramas de la ventana' : pickupInfo + (pickedUp.incomplete ? ' · recuento parcial' : '');
     }
   }
 
@@ -237,7 +238,8 @@ export function setupScreenCapture(getSession, applyValues) {
     if (!current?.ready || connection !== current) return;
     clearTimeout(current.timer);
     if (getSession()?.status === 'running') {
-      current.timer = setTimeout(() => takeReading(current), INTERVAL);
+      const elapsed = Date.now() - (current.attemptedAt ?? Date.now());
+      current.timer = setTimeout(() => takeReading(current), Math.max(400, INTERVAL - elapsed));
     } else if (wantsFinalBalance()) {
       current.timer = setTimeout(() => takeReading(current, true, false, null, true), FINAL_BALANCE_INTERVAL);
     }
@@ -260,6 +262,7 @@ export function setupScreenCapture(getSession, applyValues) {
         active?.endedAt === session?.endedAt && active?.resumedAt === session?.resumedAt;
     };
     if (forReview ? ['running', 'paused'].includes(phase) : phase !== 'running') return;
+    current.attemptedAt = Date.now();
     const { video, track } = current;
     if (track.muted || track.readyState !== 'live' || video.readyState < 2 || !video.videoWidth ||
         (!forReview && !force && video.currentTime === current.lastVideoTime)) {
@@ -278,6 +281,7 @@ export function setupScreenCapture(getSession, applyValues) {
     else if (readDetails) notice = 'Leyendo el personaje y el mapa…';
     refresh();
     const capturedAt = Date.now();
+    const liveBeforeFrame = live;
     let timeout;
     let timedOut = false;
     let retry;
@@ -370,9 +374,15 @@ export function setupScreenCapture(getSession, applyValues) {
               if (forReview) {
                 review = { values: display, capturedAt };
                 applyValues(display);
+              } else if (!readDetails || reading.name && (!session.character || sameCharacterName(reading.name, session.character))) {
+                // All partial results belong to one frame. A second field
+                // arriving must not count as another confirmation of a level.
+                live = recordLiveProgress(liveBeforeFrame, reading, session, capturedAt);
               }
               refresh();
             }, { balanceOnly, scanInventoryLabels: balanceOnly ? current.finalBalanceAttempts % 3 === 0 : forReview || force, readMap,
+              lastProgress: phase === 'running' && !liveBeforeFrame.pendingLevel
+                ? liveBeforeFrame.exp ?? { value: session.initialExp, level: session.initialLevel } : undefined,
               previousBalanceBox: current.balanceHint?.resolution === canvas.captureResolution ? current.balanceHint.box : undefined }),
           deadline
         ]);
@@ -427,8 +437,8 @@ export function setupScreenCapture(getSession, applyValues) {
           return;
         }
         if (values.name) current.characterName = values.name;
-        const previousExp = live.exp;
-        live = recordLiveProgress(live, values, session, capturedAt);
+        const previousExp = liveBeforeFrame.exp;
+        live = recordLiveProgress(liveBeforeFrame, values, session, capturedAt);
         latestReading = {
           capturedAt,
           values: { ...values, name: current.characterName, exp: live.exp !== previousExp ? values.exp : undefined }
@@ -437,7 +447,7 @@ export function setupScreenCapture(getSession, applyValues) {
           : expired ? 'La lectura se interrumpió. Se conservaron los valores detectados.'
           : values.exp !== undefined
           ? 'Leyendo el progreso de la sesión.'
-          : 'Número de EXP pendiente. Mantén visible la parte inferior del juego.';
+          : live.exp ? 'Esperando otra lectura de la barra de EXP.' : 'Número de EXP pendiente. Mantén visible la parte inferior del juego.';
       }
       const balanceMissing = values.mesos === undefined && (forReview || force || searchInventory && values.inventory === 'unreadable');
       const mapMissing = readMap && !values.mapConfirmed && values.mapVisible;

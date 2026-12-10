@@ -12,6 +12,7 @@ test('tracks repeated equal amounts from the position of older notices', () => {
   const exp = glyphs(5), mesos = glyphs(160), item = glyphs(315);
   const before = [null, null, null, item, exp, mesos];
   const after = [null, null, item, exp, mesos, mesos];
+  assert.deepEqual(pickupArrivals([...before.slice(0, -1), null], before), { shift: 0, slots: [5], uncertain: false });
   assert.deepEqual(pickupArrivals(before, after), { shift: 1, slots: [5], uncertain: false });
   assert.deepEqual(pickupArrivals(after, after), { shift: 0, slots: [], uncertain: false });
   assert.deepEqual(pickupArrivals(after, [null, null, null, null, mesos, mesos]), { shift: 0, slots: [], uncertain: false });
@@ -80,6 +81,9 @@ test('reads positive mesos notices without interpreting EXP, items or broken amo
   assert.equal(parsePickupMesos('You have gained mesos (+1,234)'), 1234);
   assert.equal(parsePickupMesos('You have gained mesos (+150)'), 150);
   assert.equal(parsePickupMesos('You have galmed mes0s (+4)'), 4);
+  assert.equal(parsePickupMesos('~ P) You have gained mesos (+4)'), 4);
+  assert.equal(parsePickupMesos('gained mesos (+25)'), 25);
+  assert.equal(parsePickupMesos('regained mesos (+25)'), undefined);
   assert.equal(parsePickupMesos('You received EXP (+150)'), undefined);
   assert.equal(parsePickupMesos('You have gained mesos (+1,23)'), undefined);
   assert.equal(parsePickupMesos('You have gained mesos (+1,2O0)'), undefined);

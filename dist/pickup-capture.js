@@ -1,6 +1,6 @@
-import { createOcrWorker } from './ocr-worker.js?v=0.9.6';
-import { panelPixels } from './ocr-pixels.js?v=0.9.6';
-import { PICKUP_WIDTH, PICKUP_HEIGHT, PICKUP_SEARCH_HEIGHT, parsePickupMesos, pickupRows, pickupArrivals, pickupRowBounds, pickupRowSimilarity, pickupStackCandidates } from './pickup-log.js?v=0.9.6';
+import { createOcrWorker } from './ocr-worker.js?v=0.9.7';
+import { panelPixels } from './ocr-pixels.js?v=0.9.7';
+import { PICKUP_WIDTH, PICKUP_HEIGHT, PICKUP_SEARCH_HEIGHT, parsePickupMesos, pickupRows, pickupArrivals, pickupRowBounds, pickupRowSimilarity, pickupStackCandidates } from './pickup-log.js?v=0.9.7';
 
 const SAMPLE_MS = 75;
 const MAX_QUEUE = 24;
@@ -10,7 +10,7 @@ const RECOVER_MS = 5000;
 
 export function pickupTextImage(source, slot, highContrast = false, top = 0) {
   const box = pickupRowBounds(slot, top);
-  const pixels = panelPixels(source, { ...box, x0: 35, x1: PICKUP_WIDTH - 2 },
+  const pixels = panelPixels(source, { ...box, x0: highContrast ? 80 : 35, x1: PICKUP_WIDTH - 2 },
     { invert: true, whiteText: true, blackPoint: highContrast ? 124 : 64, height: 48 });
   const canvas = document.createElement('canvas');
   canvas.width = pixels.width;
@@ -22,7 +22,7 @@ export function pickupTextImage(source, slot, highContrast = false, top = 0) {
   return canvas;
 }
 
-export function setupPickupCapture() {
+export function setupPickupCapture(onCount) {
   const canvas = document.createElement('canvas');
   canvas.width = PICKUP_WIDTH;
   canvas.height = PICKUP_HEIGHT;
@@ -36,7 +36,8 @@ export function setupPickupCapture() {
   let tracked = [];
   let previousSearch;
   let searchTops = [];
-  let lastVideoTime;
+  let lastVideoFrame;
+  let directFeed;
   let feedWidth;
   let feedHeight;
   let worker;
@@ -57,27 +58,30 @@ export function setupPickupCapture() {
         let { data } = await worker.recognize(pickupTextImage(source, slot, false, top));
         let amount = parsePickupMesos(data.text);
         let anchor = /^you\s+received\s+exp\s*\(\+\d+[,.\d]*\)/i.test(data.text.trim());
-        let unreadable = false;
-        if (amount === undefined && !anchor && /g[aou]in|mes[o0]|\(\+\d/i.test(data.text)) {
+        let mentionsMesos = /mes[o0][s5]/i.test(data.text);
+        if (amount === undefined && !anchor && (job.newest && band === layout.preferredBand || /g[aou]in|mes[o0]|\(\+\d/i.test(data.text))) {
           const retry = job.recent ?? job;
           ({ data } = await worker.recognize(pickupTextImage(retry.source, retry.slot, true, top)));
           amount = parsePickupMesos(data.text);
           anchor ||= /^you\s+received\s+exp\s*\(\+\d+[,.\d]*\)/i.test(data.text.trim());
-          unreadable = amount === undefined && /mes[o0]/i.test(data.text);
+          mentionsMesos ||= /mes[o0][s5]/i.test(data.text);
         }
         if (run !== owner) continue;
-        if (unreadable) layout.warningBands.add(band);
-        if (amount !== undefined) {
-          if (layout.band === undefined) {
-            layout.band = band;
-            owner.queue = owner.queue.filter(queued => queued.layout !== layout || queued.band === band);
-          }
+        if (amount === undefined && mentionsMesos) {
+          layout.warningBands.add(band);
+          owner.lastUnreadableAt = job.at;
+        }
+        if (amount !== undefined && layout.band === undefined) {
+          layout.band = band;
+          owner.queue = owner.queue.filter(queued => queued.layout !== layout || queued.band === band);
         }
         if (amount !== undefined || (anchor && layout.band === band)) layout.lastNoticeAt = Date.now();
         if (layout.warningBands.has(layout.band)) owner.incomplete = true;
         if (amount !== undefined && Number.isSafeInteger(owner.total + amount)) {
           owner.total += amount;
           owner.count += 1;
+          owner.lastPickupAt = Math.max(owner.lastPickupAt ?? 0, job.at);
+          onCount?.();
         }
       } catch {
         owner.incomplete = true;
@@ -131,10 +135,19 @@ export function setupPickupCapture() {
     }
   }
 
-  function sample() {
-    if (!video || !regions?.length || !run || video.readyState < 2 || video.currentTime === lastVideoTime ||
-        video.videoWidth !== feedWidth || video.videoHeight !== feedHeight) return;
-    lastVideoTime = video.currentTime;
+  function sample(frame) {
+    if (!video || !regions?.length || !run) return;
+    if (frame) {
+      if (frame.displayWidth !== feedWidth || frame.displayHeight !== feedHeight) return;
+    } else {
+      if (directFeed?.receivedAt && Date.now() - directFeed.receivedAt < 2000) return;
+      // The playback clock can advance between actual frames on a detached video.
+      const delivered = video.getVideoPlaybackQuality?.().totalVideoFrames;
+      const frameKey = delivered > 0 ? delivered : video.currentTime;
+      if (video.readyState < 2 || frameKey === lastVideoFrame ||
+          video.videoWidth !== feedWidth || video.videoHeight !== feedHeight) return;
+      lastVideoFrame = frameKey;
+    }
     const now = Date.now();
     const layout = run.layout;
     if (layout.band !== undefined && now - layout.lastNoticeAt > RECOVER_MS && !run.queue.length && !processing) {
@@ -160,10 +173,10 @@ export function setupPickupCapture() {
     for (const [band, region] of regions.entries()) {
       const searching = region.search;
       if (layout.band !== undefined && (searching ? typeof layout.band !== 'string' : band !== layout.band)) continue;
-      if (region.x1 > video.videoWidth + 1 || region.y1 > video.videoHeight + 1) continue;
+      if (region.x1 > feedWidth + 1 || region.y1 > feedHeight + 1) continue;
       const height = searching ? PICKUP_SEARCH_HEIGHT : PICKUP_HEIGHT;
       if (canvas.height !== height) canvas.height = height;
-      context.drawImage(video, region.x0, region.y0, region.x1 - region.x0, region.y1 - region.y0, 0, 0, PICKUP_WIDTH, height);
+      context.drawImage(frame ?? video, region.x0, region.y0, region.x1 - region.x0, region.y1 - region.y0, 0, 0, PICKUP_WIDTH, height);
       const source = context.getImageData(0, 0, PICKUP_WIDTH, height);
       if (!searching) trackStack(band, source);
       else {
@@ -197,6 +210,34 @@ export function setupPickupCapture() {
     }
   }
 
+  // A background tab may stop presenting video frames while the capture
+  // track still supplies them. A clone leaves the shared HUD video untouched.
+  async function readTrack(track) {
+    if (!track || !globalThis.MediaStreamTrackProcessor) return;
+    let feed;
+    try {
+      feed = { track: track.clone() };
+      feed.reader = new MediaStreamTrackProcessor({ track: feed.track, maxBufferSize: 1 }).readable.getReader();
+      directFeed = feed;
+      while (directFeed === feed) {
+        const { done, value } = await feed.reader.read();
+        if (done) break;
+        try {
+          if (directFeed === feed) {
+            feed.receivedAt = Date.now();
+            sample(value);
+          }
+        } finally { value.close(); }
+      }
+    } catch {
+      // The video callback and polling continue on browsers without this API.
+    } finally {
+      if (directFeed === feed) directFeed = null;
+      feed?.reader?.releaseLock();
+      feed?.track.stop();
+    }
+  }
+
   function sync(session, nextVideo, nextRegions) {
     if (run?.id !== session?.id) {
       if (run) run.queue.length = 0;
@@ -205,13 +246,17 @@ export function setupPickupCapture() {
       tracked = [];
       previousSearch = undefined;
       searchTops = [];
-      lastVideoTime = undefined;
+      lastVideoFrame = undefined;
       if (!run && worker && !processing) { worker.terminate(); worker = null; }
     }
     const running = session?.status === 'running';
     const feed = running && nextRegions ? nextVideo : null;
     if (feed === video && nextRegions === regions && (feed ? timer !== undefined : timer === undefined)) return;
     if (running && run && (video || run.lastFrameAt)) run.incomplete = true;
+    if (directFeed) {
+      directFeed.reader.cancel().catch(() => {});
+      directFeed = null;
+    }
     clearInterval(timer);
     if (frameCallback !== undefined) video?.cancelVideoFrameCallback?.(frameCallback);
     frameCallback = undefined;
@@ -227,12 +272,13 @@ export function setupPickupCapture() {
     tracked = [];
     previousSearch = undefined;
     searchTops = [];
-    lastVideoTime = undefined;
+    lastVideoFrame = undefined;
     if (video) {
       if (!run.lastFrameAt && (session.activeMs || Date.now() - session.resumedAt > 2000)) run.incomplete = true;
       run.lastFrameAt = 0;
       feedWidth = video.videoWidth;
       feedHeight = video.videoHeight;
+      readTrack(video.srcObject?.getVideoTracks()[0]);
       timer = setInterval(sample, SAMPLE_MS);
       const onFrame = () => {
         if (video !== feed) return;
@@ -247,7 +293,7 @@ export function setupPickupCapture() {
   function snapshot(id) {
     if (run?.id !== id || (!run.lastFrameAt && !run.count)) return null;
     return { total: run.total, count: run.count, incomplete: run.incomplete,
-      lastFrameAt: run.lastFrameAt, located: run.layout.band !== undefined || run.count > 0 };
+      lastFrameAt: run.lastFrameAt, lastPickupAt: run.lastPickupAt, lastUnreadableAt: run.lastUnreadableAt, located: run.layout.band !== undefined || run.count > 0 };
   }
 
   async function finish(id) {

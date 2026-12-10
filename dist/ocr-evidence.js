@@ -1,5 +1,5 @@
-import { parseOcrClass, validClass } from './jobs.js?v=0.9.6';
-import { experienceToNext } from './experience.js?v=0.9.6';
+import { parseOcrClass, validClass } from './jobs.js?v=0.9.7';
+import { experienceToNext, fitsLevelPercentage } from './experience.js?v=0.9.7';
 
 export function hasHudExperienceReference(level) {
   return experienceToNext(level) !== undefined;
@@ -12,8 +12,7 @@ export function hudExperienceFits(level, exp, percent, fillPercent) {
   if (exp > required || fillPercent !== undefined && Math.abs(computed - fillPercent) > 8) return false;
   if (percent === undefined) return true;
   // OCR may lose the decimal places of the HUD's percentage.
-  const tolerance = Number.isInteger(percent) ? 1 : .06;
-  return Math.abs(computed - percent) <= tolerance;
+  return fitsLevelPercentage(level, exp, percent);
 }
 
 export function mergeReadings(primary, fallback) {
