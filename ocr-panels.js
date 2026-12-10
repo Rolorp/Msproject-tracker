@@ -280,6 +280,52 @@ export function hudLevelBox(height, hpX, gap, top) {
     y0: Math.max(0, top - gap * .10), y1: Math.min(height, top + gap * .11) };
 }
 
+// The map can be dragged partly outside the shared window. Its blue label
+// panel remains visible even when the white title and buttons are clipped.
+export function minimapLocationBands({ data, width, height }) {
+  const step = Math.max(2, Math.round(height / 360));
+  const minWidth = Math.max(54, width * .045);
+  const candidates = [];
+  const blue = (x, y) => {
+    const i = (y * width + x) * 4;
+    const r = data[i], g = data[i + 1], b = data[i + 2];
+    return r >= 126 && r <= 181 && g - r >= 18 && g - r <= 54 && b - g >= 4 && b - g <= 35;
+  };
+  for (let y = 0; y < height; y += step) {
+    for (let x = 0; x < width; x += step) {
+      if (!blue(x, y)) continue;
+      const start = x;
+      while (x + step < width && blue(x + step, y)) x += step;
+      const end = Math.min(width, x + step);
+      const span = end - start;
+      if (span < minWidth || span > width * .55 ||
+          candidates.some(box => y >= box.y0 && y < box.y1 && start >= box.x0 - step && end <= box.x1 + step)) continue;
+      // The unbroken runs above and below the lettering span the whole panel.
+      const boundary = direction => {
+        let last = y;
+        for (let row = y + direction; row >= 0 && row < height && Math.abs(row - y) < span * .4; row += direction) {
+          let matches = 0;
+          for (let i = 1; i < 16; i++) {
+            if (blue(start + Math.floor(span * i / 16), row)) matches++;
+          }
+          if (matches >= 6) last = row;
+          else if (Math.abs(last - row) > Math.max(2, span * .013)) break;
+        }
+        return last;
+      };
+      const y0 = boundary(-1), y1 = boundary(1) + 1;
+      const h = y1 - y0;
+      if (h < 13 || h < span * .08 || h > span * .38) continue;
+      const overlaps = candidates.find(box => Math.min(box.y1, y1) - Math.max(box.y0, y0) > h * .55 &&
+        Math.min(end, box.x1) - Math.max(start, box.x0) > span * .55);
+      const box = { x0: start, x1: end, y0, y1 };
+      if (!overlaps) candidates.push(box);
+      else if (span > overlaps.x1 - overlaps.x0) Object.assign(overlaps, box);
+    }
+  }
+  return candidates.sort((a, b) => (b.x1 - b.x0) - (a.x1 - a.x0)).slice(0, 4);
+}
+
 export function minimapHeaderRegions({ data, width, height }) {
   const step = Math.max(1, Math.round(height / 900));
   const minimum = Math.max(42, width * .034);

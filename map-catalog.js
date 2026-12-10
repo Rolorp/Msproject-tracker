@@ -1,4 +1,4 @@
-import { MAP_LABELS } from './map-labels.js?v=0.9.6';
+import { MAP_LABELS } from './map-labels.js?v=0.9.7';
 
 function mapKey(text) {
   return text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -92,6 +92,14 @@ function approximateMapLabel(names, labels) {
 export function canonicalMapLabel(names, labels = catalog) {
   if (!labels || !names.length) return undefined;
   const text = names.join(' ');
+  // Tesseract reads the narrow Roman numerals as bars, ones or lowercase L.
+  // An exact catalog pair wins, including rooms that actually use digits.
+  const roman = text.match(/\s+([Ii1l|]{1,3})$/);
+  if (roman && (roman[1].includes('|') || !labels.has(mapKey(text)))) {
+    const normalized = text.slice(0, roman.index) + ' ' + 'I'.repeat(roman[1].length);
+    const label = labels.get(mapKey(normalized));
+    if (label) return label;
+  }
   const key = mapKey(text);
   if (labels.has(key)) return labels.get(key) || undefined;
 

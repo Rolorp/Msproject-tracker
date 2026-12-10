@@ -1,7 +1,19 @@
-import { EXP_TO_NEXT } from './classic-world-exp.js?v=0.9.6';
+import { EXP_TO_NEXT } from './classic-world-exp.js?v=0.9.7';
 
 export function experienceToNext(level) {
   return Number.isSafeInteger(level) && level >= 1 ? EXP_TO_NEXT[level] : undefined;
+}
+
+export function fitsLevelPercentage(level, exp, percent) {
+  const required = experienceToNext(level);
+  if (!required || !Number.isSafeInteger(exp) || exp < 0 || exp > required || !Number.isFinite(percent)) return false;
+  return Math.abs(exp * 100 / required - percent) <= (Number.isInteger(percent) ? 1 : .06);
+}
+
+export function canKeepLevel(previous, exp, percent) {
+  if (!previous || !Number.isSafeInteger(exp) || exp < previous.value) return false;
+  if (percent === undefined) return exp === previous.value;
+  return fitsLevelPercentage(previous.level, exp, percent);
 }
 
 export function estimateNextLevel(level, exp, expPerHour) {

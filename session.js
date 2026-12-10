@@ -1,5 +1,5 @@
-import { profileClass, validClass } from './jobs.js?v=0.9.6';
-import { experienceToNext, knownExperienceBetween } from './experience.js?v=0.9.6';
+import { profileClass, validClass } from './jobs.js?v=0.9.7';
+import { experienceToNext, knownExperienceBetween, canKeepLevel } from './experience.js?v=0.9.7';
 
 export const MAX_LEVELS_PER_SESSION = 200;
 
@@ -83,15 +83,22 @@ export function recordLiveProgress(previous, values, session, capturedAt) {
     next.mesos = { value: values.mesos, capturedAt, rate: hours > 0 ? (values.mesos - session.initialMesos) / hours : null };
   }
   const exp = Number.isSafeInteger(values.exp) && values.exp >= 0 ? values.exp : null;
-  if (exp === null) return { ...next, pendingLevel: null };
-  const level = Number.isSafeInteger(values.level) && values.level >= 1 ? values.level : null;
+  if (exp === null) return next;
+  let level = Number.isSafeInteger(values.level) && values.level >= 1 ? values.level : null;
   const lastLevel = previous.level ?? session.initialLevel;
+  if (level === null) {
+    // When the badge vanishes, only attribute a fresh value to the known
+    // level when the absolute EXP and the visible percentage corroborate it.
+    const known = previous.exp ?? { level: lastLevel, value: session.initialExp };
+    if (previous.pendingLevel || !canKeepLevel(known, exp, values.expPercent)) return next;
+    level = lastLevel;
+  }
   // Confirm a new level in two samples. The EXP can rise between samples.
   next.pendingLevel = null;
-  if (level !== null && level < lastLevel) return next;
+  if (level < lastLevel) return next;
   if (level > lastLevel && level !== previous.pendingLevel) return { ...next, pendingLevel: level };
-  next.level = level ?? lastLevel;
-  const crossed = level === null ? undefined : knownExperienceBetween(session.initialLevel, level);
+  next.level = level;
+  const crossed = knownExperienceBetween(session.initialLevel, level);
   const validInitialExp = !crossed || session.initialExp < experienceToNext(session.initialLevel);
   next.exp = { value: exp, level, capturedAt, rate: crossed !== undefined && validInitialExp && hours > 0
     ? (exp - session.initialExp + crossed) / hours : null };

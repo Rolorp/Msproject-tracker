@@ -1,9 +1,10 @@
-import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryLabelRegions, inventoryFooterRegions, hudGaugeRegions, hudIdentityBox, hudLevelBox, minimapHeaderRegions } from './ocr-panels.js?v=0.9.6';
-import { extractValues, layoutText, OCR_FIELDS, parseHudExp, parseJoinedHudExp } from './ocr-parser.js?v=0.9.6';
-import { extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, hudExperienceFits, mergeReadings } from './ocr-evidence.js?v=0.9.6';
-import { balanceDigits, resizePixels, panelPixels, trimBalanceBorders } from './ocr-pixels.js?v=0.9.6';
-import { parseClass, parseOcrClass } from './jobs.js?v=0.9.6';
-import { canonicalMapLabel } from './map-catalog.js?v=0.9.6';
+import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryLabelRegions, inventoryFooterRegions, hudGaugeRegions, hudIdentityBox, hudLevelBox, minimapLocationBands, minimapHeaderRegions } from './ocr-panels.js?v=0.9.7';
+import { extractValues, layoutText, OCR_FIELDS, parseHudExp, parseJoinedHudExp } from './ocr-parser.js?v=0.9.7';
+import { extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, hudExperienceFits, mergeReadings } from './ocr-evidence.js?v=0.9.7';
+import { balanceDigits, resizePixels, panelPixels, trimBalanceBorders } from './ocr-pixels.js?v=0.9.7';
+import { parseClass, parseOcrClass } from './jobs.js?v=0.9.7';
+import { canKeepLevel } from './experience.js?v=0.9.7';
+import { canonicalMapLabel } from './map-catalog.js?v=0.9.7';
 
 function imagePixels(image) {
   const canvas = document.createElement('canvas');
@@ -327,7 +328,7 @@ function mapNames(text) {
       .replace(/^[^\p{L}\p{N}]+/u, '')
       // The edge of the minimap icon can appear as a short token such as "P) |".
       .replace(/^(?:[\p{L}\p{N}]{1,3}[)\]}]\s*[|¦]+\s*)+/u, '')
-      .replace(/[\s|_]+$/u, ''))
+      .replace(/[\s_]+$/u, ''))
     .filter(line => (line.match(/\p{L}/gu) || []).length >= 4 && !/^(?:WORLD|MINI\s*MAP|QUEST HELPER)$/i.test(line)))]
     .slice(0, 3);
 }
@@ -453,6 +454,13 @@ function hasMinimapIcon(source, header, band) {
 
 async function readMinimap(worker, source, cancelled, markedBox) {
   if (cancelled()) return {};
+  // A catalog match on the visible street and map identifies even a title
+  // hidden by the cursor. Never accept arbitrary scene text from this scan.
+  for (const band of minimapLocationBands(source)) {
+    if (cancelled()) return {};
+    const reading = await readMapLabel(worker, source, withoutMinimapIcon(band, band.x0), cancelled, true);
+    if (reading?.mapConfirmed) return { ...reading, mapVisible: true };
+  }
   const candidates = [];
   for (const header of minimapHeaderRegions(source)) {
     if (cancelled()) return {};
@@ -817,7 +825,7 @@ function isWalletVisible(source, box) {
   return sampled > 0 && pale / sampled >= .65 && blue / sampled >= .25;
 }
 
-async function readFrameBalance(worker, source, getAnalysis, cancelled, { marked, previous, extended, scanLabels }) {
+async function readFrameBalance(worker, source, getAnalysis, cancelled, { marked, previous, extended, scanLabels, cachedOnly = false }) {
   const candidates = [];
   let inventory = 'missing';
   let balanceSource;
@@ -850,6 +858,7 @@ async function readFrameBalance(worker, source, getAnalysis, cancelled, { marked
     const reading = await tryBox(box, box === marked ? 'zona marcada' : 'última casilla', box !== marked);
     if (reading) return reading;
   }
+  if (cachedOnly) return result();
   if (!extended && !previous && !candidates.length) {
     inventory = 'deferred';
     return result();
@@ -906,8 +915,16 @@ async function readFrameBalance(worker, source, getAnalysis, cancelled, { marked
 }
 
 export async function recognizeSessionFrame(worker, source, cancelled, readDetails = false, searchInventory = true, zones = {}, onPartial,
-  { balanceOnly = false, scanInventoryLabels = true, readMap = readDetails, previousBalanceBox } = {}) {
+  { balanceOnly = false, scanInventoryLabels = true, readMap = readDetails, previousBalanceBox, lastProgress } = {}) {
+  let balance = { inventory: 'pending' };
+  const checkCached = lastProgress && previousBalanceBox && !zones.mesos && !balanceOnly;
+  if (checkCached) {
+    balance = await readFrameBalance(worker, source, null, cancelled, { previous: previousBalanceBox, cachedOnly: true });
+    if (balance.mesos !== undefined && !cancelled()) onPartial?.(balance);
+    else balance = { inventory: 'pending' };
+  }
   let hud = {};
+  const needsLevel = () => hud.level === undefined && !canKeepLevel(lastProgress, hud.exp, hud.expPercent);
   try {
     if (!balanceOnly) hud = await readCenteredHud(worker, source, cancelled, zones.exp);
     if (!balanceOnly && readDetails && !hud.identity && !zones.identity && !cancelled()) {
@@ -917,7 +934,7 @@ export async function recognizeSessionFrame(worker, source, cancelled, readDetai
     if (!balanceOnly && !cancelled() && hud.exp === undefined) {
       hud = await readBottomExp(worker, source, cancelled, hud);
     }
-    if (!balanceOnly && !cancelled() && (hud.level === undefined || hud.exp === undefined)) {
+    if (!balanceOnly && !cancelled() && (needsLevel() || hud.exp === undefined)) {
       const fallback = await readHudProgress(worker, source, cancelled, hud);
       const level = hud.level ?? fallback.level;
       const expPercent = hud.expPercent ?? fallback.expPercent;
@@ -933,10 +950,9 @@ export async function recognizeSessionFrame(worker, source, cancelled, readDetai
     // A failed HUD crop should not discard a readable inventory.
   }
   if (cancelled()) return null;
-  const progress = { exp: hud.exp, expSource: hud.exp !== undefined ? 'hud' : null, expMarked: hud.marked };
-  if (progress.expSource) onPartial?.({ ...progress, level: hud.level, inventory: 'pending' });
+  const progress = { exp: hud.exp, expPercent: hud.exp !== undefined ? hud.expPercent : undefined, expSource: hud.exp !== undefined ? 'hud' : null, expMarked: hud.marked };
+  if (progress.expSource) onPartial?.({ ...balance, ...progress, level: hud.level });
   const lines = [];
-  let balance = { inventory: 'pending' };
   let hudIdentity = {};
   let job = {};
   let map;
@@ -984,11 +1000,13 @@ export async function recognizeSessionFrame(worker, source, cancelled, readDetai
       Math.round(source.width * scale), Math.round(source.height * scale));
     return analysis;
   };
-  balance = await readFrameBalance(worker, source, getAnalysis, cancelled, {
-    marked: zones.mesos, previous: previousBalanceBox, extended: searchInventory, scanLabels: scanInventoryLabels
-  });
-  if (balance.mesos !== undefined) publishPartial();
-  const needStats = !balanceOnly && (hud.level === undefined || readDetails && (!hudIdentity.name || !hudIdentity.job || !hudIdentity.specialization));
+  if (balance.mesos === undefined) {
+    balance = await readFrameBalance(worker, source, getAnalysis, cancelled, {
+      marked: zones.mesos, previous: checkCached ? undefined : previousBalanceBox, extended: searchInventory || checkCached, scanLabels: scanInventoryLabels
+    });
+    if (balance.mesos !== undefined) publishPartial();
+  }
+  const needStats = !balanceOnly && (needsLevel() || readDetails && (!hudIdentity.name || !hudIdentity.job || !hudIdentity.specialization));
   const regions = needStats && !cancelled() ? detectPanelRegions(getAnalysis(), false, { skipBalance: true }) : [];
   for (const region of regions) {
     if (cancelled()) return null;
