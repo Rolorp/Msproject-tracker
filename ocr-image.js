@@ -1,10 +1,10 @@
-import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryLabelRegions, inventoryFooterRegions, hudGaugeRegions, hudIdentityBox, hudLevelBox, minimapLocationBands, minimapHeaderRegions } from './ocr-panels.js?v=0.9.7';
-import { extractValues, layoutText, OCR_FIELDS, parseHudExp, parseJoinedHudExp } from './ocr-parser.js?v=0.9.7';
-import { extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, hudExperienceFits, mergeReadings } from './ocr-evidence.js?v=0.9.7';
-import { balanceDigits, resizePixels, panelPixels, trimBalanceBorders } from './ocr-pixels.js?v=0.9.7';
-import { parseClass, parseOcrClass } from './jobs.js?v=0.9.7';
-import { canKeepLevel } from './experience.js?v=0.9.7';
-import { canonicalMapLabel } from './map-catalog.js?v=0.9.7';
+import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryLabelRegions, inventoryFooterRegions, hudGaugeRegions, hudIdentityBox, hudLevelBox, minimapLocationBands, minimapHeaderRegions } from './ocr-panels.js?v=0.9.8';
+import { extractValues, layoutText, OCR_FIELDS, parseHudExp, parseJoinedHudExp } from './ocr-parser.js?v=0.9.8';
+import { extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, hudExperienceFits, mergeReadings } from './ocr-evidence.js?v=0.9.8';
+import { balanceDigits, resizePixels, panelPixels, trimBalanceBorders } from './ocr-pixels.js?v=0.9.8';
+import { parseClass, parseOcrClass } from './jobs.js?v=0.9.8';
+import { canKeepLevel } from './experience.js?v=0.9.8';
+import { canonicalMapLabel } from './map-catalog.js?v=0.9.8';
 
 function imagePixels(image) {
   const canvas = document.createElement('canvas');
@@ -809,7 +809,7 @@ async function readHudProgress(worker, source, cancelled, reference, { highContr
   return values;
 }
 
-function isWalletVisible(source, box) {
+export function isWalletVisible(source, box) {
   if (box.x0 < 0 || box.y0 < 0 || box.x1 > source.width || box.y1 > source.height) return false;
   const width = box.x1 - box.x0, height = box.y1 - box.y0;
   let pale = 0, blue = 0, sampled = 0;

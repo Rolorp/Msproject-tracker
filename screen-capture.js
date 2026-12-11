@@ -1,11 +1,11 @@
-import { recognizeSessionFrame } from './ocr-image.js?v=0.9.7';
-import { createOcrWorker } from './ocr-worker.js?v=0.9.7';
-import { activeMilliseconds, freshFinishReading, recordLiveProgress, sameCharacterName } from './session.js?v=0.9.7';
-import { setupCaptureZones } from './screen-zones.js?v=0.9.7';
-import { estimateNextLevel } from './experience.js?v=0.9.7';
-import { CLASSIC_WORLD_LEVEL_CAP } from './classic-world-exp.js?v=0.9.7';
-import { pickupRegions } from './pickup-log.js?v=0.9.7';
-import { setupPickupCapture } from './pickup-capture.js?v=0.9.7';
+import { recognizeSessionFrame, isWalletVisible } from './ocr-image.js?v=0.9.8';
+import { createOcrWorker } from './ocr-worker.js?v=0.9.8';
+import { activeMilliseconds, freshFinishReading, recordLiveProgress, sameCharacterName } from './session.js?v=0.9.8';
+import { setupCaptureZones } from './screen-zones.js?v=0.9.8';
+import { estimateNextLevel } from './experience.js?v=0.9.8';
+import { CLASSIC_WORLD_LEVEL_CAP } from './classic-world-exp.js?v=0.9.8';
+import { pickupRegions } from './pickup-log.js?v=0.9.8';
+import { setupPickupCapture } from './pickup-capture.js?v=0.9.8';
 
 const INTERVAL = 3500;
 const FINAL_BALANCE_INTERVAL = 2500;
@@ -183,19 +183,19 @@ export function setupScreenCapture(getSession, applyValues) {
         live.pendingLevel && 'Confirmando cambio de nivel',
         !warmingUp && exp?.rate === null && exp.level > session.initialLevel && 'EXP/h pendiente · revisa los valores al finalizar'
       ].filter(Boolean).join(' · ');
-      $('screen-mesos').textContent = mesos ? [
-        FORMAT.format(mesos.value),
-        mesos.rate === null ? null : `${FORMAT.format(mesos.rate)} mesos/h según saldo`
-      ].filter(Boolean).join(' · ') : 'Pendiente';
-      $('screen-mesos-time').textContent = stamp(mesos) || 'Abre el inventario para leer el saldo.';
+      $('screen-mesos').textContent = FORMAT.format(mesos?.value ?? session.initialMesos);
+      $('screen-mesos-time').textContent = mesos ? stamp(mesos) : 'Saldo inicial';
+      const earnings = pickups.earnings(session.id);
       const hours = activeMilliseconds(session, Date.now()) / 3_600_000;
-      const pickupRate = pickedUp?.count && !warmingUp ? ` · ${FORMAT.format(pickedUp.total / hours)} mesos/h` : '';
-      $('screen-pickups').textContent = pickedUp?.count ? `${FORMAT.format(pickedUp.total)}${pickupRate}` : 'Sin avisos de mesos detectados';
-      const unreadable = pickedUp?.lastUnreadableAt > (pickedUp?.lastPickupAt ?? 0) && Date.now() - pickedUp.lastUnreadableAt < 5000;
-      const pickupInfo = unreadable ? 'Aviso de mesos visible · cifra sin confirmar' : pickedUp?.count ? `Última recogida ${TIME.format(pickedUp.lastPickupAt)}` : 'Buscando un aviso «You have gained mesos»';
-      $('screen-pickups-status').textContent = session.status === 'paused' ? 'En pausa' : !connection
-        ? 'Comparte la ventana para leer los avisos.' : !pickedUp?.lastFrameAt || Date.now() - pickedUp.lastFrameAt > 2500
-          ? 'Esperando fotogramas de la ventana' : pickupInfo + (pickedUp.incomplete ? ' · recuento parcial' : '');
+      const gained = earnings?.value ?? 0;
+      const rateText = !warmingUp && hours > 0 ? ` · ${FORMAT.format(Math.round(gained / hours))} mesos/h` : '';
+      $('screen-pickups').textContent = `${FORMAT.format(gained)}${rateText}`;
+      const source = earnings?.verified ? 'Confirmado por inventario' : 'Estimado por avisos';
+      const detail = session.status === 'paused' ? 'En pausa' : !connection ? 'Captura detenida'
+        : !pickedUp?.lastFrameAt || Date.now() - pickedUp.lastFrameAt > 2500 ? 'Esperando fotogramas'
+        : pickedUp.lastUnreadableAt > (pickedUp.lastPickupAt ?? 0) && Date.now() - pickedUp.lastUnreadableAt < 5000
+          ? 'Aviso visible con cifra ilegible' : '';
+      $('screen-pickups-status').textContent = [source, detail, warmingUp && 'La tasa aparece al minuto activo'].filter(Boolean).join(' · ');
     }
   }
 
@@ -324,6 +324,11 @@ export function setupScreenCapture(getSession, applyValues) {
         current.pickupResolution = canvas.captureResolution;
       }
       pickups.sync(session, video, current.pickupRegions);
+      const earnings = phase === 'running' ? pickups.earnings(session.id) : null;
+      earnings?.beginFrame(capturedAt);
+      if (current.balanceHint?.resolution === canvas.captureResolution && !isWalletVisible(frame, current.balanceHint.box)) {
+        earnings?.closed(capturedAt);
+      }
 
       if (!current.worker) {
         const worker = await createOcrWorker();
@@ -378,6 +383,10 @@ export function setupScreenCapture(getSession, applyValues) {
                 // All partial results belong to one frame. A second field
                 // arriving must not count as another confirmation of a level.
                 live = recordLiveProgress(liveBeforeFrame, reading, session, capturedAt);
+                if (live.mesos?.capturedAt === capturedAt) {
+                  earnings?.wallet(live.mesos.value, capturedAt);
+                  pickups.watchWallet(session.id, reading.balanceBox, scale);
+                }
               }
               refresh();
             }, { balanceOnly, scanInventoryLabels: balanceOnly ? current.finalBalanceAttempts % 3 === 0 : forReview || force, readMap,
@@ -439,6 +448,10 @@ export function setupScreenCapture(getSession, applyValues) {
         if (values.name) current.characterName = values.name;
         const previousExp = liveBeforeFrame.exp;
         live = recordLiveProgress(liveBeforeFrame, values, session, capturedAt);
+        if (live.mesos?.capturedAt === capturedAt) {
+          earnings?.wallet(live.mesos.value, capturedAt);
+          pickups.watchWallet(session.id, values.balanceBox, scale);
+        } else if (!expired && values.inventory === 'missing') earnings?.closed(capturedAt);
         latestReading = {
           capturedAt,
           values: { ...values, name: current.characterName, exp: live.exp !== previousExp ? values.exp : undefined }

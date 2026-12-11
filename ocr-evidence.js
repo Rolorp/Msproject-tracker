@@ -1,5 +1,5 @@
-import { parseOcrClass, validClass } from './jobs.js?v=0.9.7';
-import { experienceToNext, fitsLevelPercentage } from './experience.js?v=0.9.7';
+import { parseOcrClass, validClass } from './jobs.js?v=0.9.8';
+import { experienceToNext, fitsLevelPercentage } from './experience.js?v=0.9.8';
 
 export function hasHudExperienceReference(level) {
   return experienceToNext(level) !== undefined;

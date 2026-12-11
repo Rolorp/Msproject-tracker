@@ -1,6 +1,9 @@
-import { createOcrWorker } from './ocr-worker.js?v=0.9.7';
-import { panelPixels } from './ocr-pixels.js?v=0.9.7';
-import { PICKUP_WIDTH, PICKUP_HEIGHT, PICKUP_SEARCH_HEIGHT, parsePickupMesos, pickupRows, pickupArrivals, pickupRowBounds, pickupRowSimilarity, pickupStackCandidates } from './pickup-log.js?v=0.9.7';
+import { createOcrWorker } from './ocr-worker.js?v=0.9.8';
+import { panelPixels } from './ocr-pixels.js?v=0.9.8';
+import { PICKUP_WIDTH, PICKUP_HEIGHT, PICKUP_SEARCH_HEIGHT, parsePickupMesos, pickupRows, pickupArrivals, pickupRowBounds, pickupRowSimilarity, pickupStackCandidates } from './pickup-log.js?v=0.9.8';
+import { isWalletVisible } from './ocr-image.js?v=0.9.8';
+import { createMesosCounter } from './session.js?v=0.9.8';
+import { locatePickupNotices, followPickupNotices } from './pickup-notices.js?v=0.9.8';
 
 const SAMPLE_MS = 75;
 const MAX_QUEUE = 24;
@@ -12,6 +15,10 @@ export function pickupTextImage(source, slot, highContrast = false, top = 0) {
   const box = pickupRowBounds(slot, top);
   const pixels = panelPixels(source, { ...box, x0: highContrast ? 80 : 35, x1: PICKUP_WIDTH - 2 },
     { invert: true, whiteText: true, blackPoint: highContrast ? 124 : 64, height: 48 });
+  return pixelsToCanvas(pixels);
+}
+
+function pixelsToCanvas(pixels) {
   const canvas = document.createElement('canvas');
   canvas.width = pixels.width;
   canvas.height = pixels.height;
@@ -43,6 +50,37 @@ export function setupPickupCapture(onCount) {
   let worker;
   let processing;
 
+  function count(owner, amount, at) {
+    if (!Number.isSafeInteger(owner.total + amount)) return;
+    owner.total += amount;
+    owner.count++;
+    owner.lastPickupAt = Math.max(owner.lastPickupAt ?? 0, at);
+    owner.earnings.notice(amount, at);
+    onCount?.();
+  }
+
+  async function readAmount(job) {
+    const { source, line } = job;
+    const box = { x0: line.x + 52, x1: PICKUP_WIDTH - 3, y0: line.y - 4, y1: line.y + 11 };
+    await worker.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789,.+()' });
+    // Require agreement from two crops. The first is only digits and the
+    // closing parenthesis, the second includes the game's opening "(+".
+    const votes = new Set();
+    for (const [left, blackPoint] of [[52, 65], [42, 65], [52, 95], [42, 95]]) {
+      const pixels = panelPixels(source, { ...box, x0: line.x + left }, { invert: true, whiteText: true, blackPoint, height: 64 });
+      const { data } = await worker.recognize(pixelsToCanvas(pixels));
+      const match = data.text.trim().match(/^(?:\(\+)?(\d+(?:[,.]\d{3})*)\)$/);
+      if (!match) continue;
+      const digits = match[1].replace(/[,.]/g, '');
+      const expected = digits.length * 7 + (match[1].length - digits.length) * 3 + 5;
+      if (Math.abs(box.x1 - box.x0 - expected) > 3) continue;
+      const amount = Number(digits);
+      if (!Number.isSafeInteger(amount) || amount <= 0) continue;
+      if (votes.has(amount)) return amount;
+      votes.add(amount);
+    }
+  }
+
   async function readQueue() {
     while (run?.queue.length) {
       const owner = run;
@@ -51,9 +89,26 @@ export function setupPickupCapture(onCount) {
         job.layout === activeLayout && job.band === activeLayout.preferredBand && job.newest) : -1;
       const [job] = owner.queue.splice(Math.max(0, priority), 1);
       const { source, slot, band, top, layout } = job;
-      if (layout.band !== undefined && band !== layout.band) continue;
+      if (!job.line && (layout.classic || layout.band !== undefined && band !== layout.band)) continue;
       try {
         worker ??= await createOcrWorker();
+        if (job.line) {
+          const amount = await readAmount(job);
+          if (run !== owner) continue;
+          job.event.queued = false;
+          if (amount !== undefined) {
+            layout.confirmedFont = true;
+            job.event.counted = true;
+            if (!job.event.bottom || job.event.bottom.amount !== amount) {
+              if (job.event.bottom) job.event.bottom.amount = amount;
+              if (!job.event.baseline) count(owner, amount, job.at);
+            }
+          } else {
+            owner.lastUnreadableAt = job.at;
+            owner.incomplete = true;
+          }
+          continue;
+        }
         await worker.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: '' });
         let { data } = await worker.recognize(pickupTextImage(source, slot, false, top));
         let amount = parsePickupMesos(data.text);
@@ -66,7 +121,7 @@ export function setupPickupCapture(onCount) {
           anchor ||= /^you\s+received\s+exp\s*\(\+\d+[,.\d]*\)/i.test(data.text.trim());
           mentionsMesos ||= /mes[o0][s5]/i.test(data.text);
         }
-        if (run !== owner) continue;
+        if (run !== owner || layout.classic) continue;
         if (amount === undefined && mentionsMesos) {
           layout.warningBands.add(band);
           owner.lastUnreadableAt = job.at;
@@ -77,13 +132,9 @@ export function setupPickupCapture(onCount) {
         }
         if (amount !== undefined || (anchor && layout.band === band)) layout.lastNoticeAt = Date.now();
         if (layout.warningBands.has(layout.band)) owner.incomplete = true;
-        if (amount !== undefined && Number.isSafeInteger(owner.total + amount)) {
-          owner.total += amount;
-          owner.count += 1;
-          owner.lastPickupAt = Math.max(owner.lastPickupAt ?? 0, job.at);
-          onCount?.();
-        }
+        if (amount !== undefined) count(owner, amount, job.at);
       } catch {
+        if (job.event) job.event.queued = false;
         owner.incomplete = true;
         worker?.terminate();
         worker = null;
@@ -135,6 +186,54 @@ export function setupPickupCapture(onCount) {
     }
   }
 
+  function trackAmounts(source, layout, now, firstFrame) {
+    const lines = locatePickupNotices(source);
+    if (layout.classic && !layout.confirmedFont && now - layout.trialAt > 2000 &&
+        !run.queue.some(job => job.layout === layout && job.line) && !processing) {
+      // A similarly shaped background must not disable generic OCR forever.
+      layout.classic = false;
+      layout.retryAt = now + RECOVER_MS;
+    }
+    if (!lines.length && !layout.classic) return;
+    const old = layout.rows ?? [];
+    const floor = Math.max(layout.floor ?? 0, ...lines.map(line => line.y));
+    const rows = followPickupNotices(old, lines, now, firstFrame);
+    layout.rows = rows;
+    layout.floor = floor;
+    if (!layout.classic && now >= (layout.retryAt ?? 0) && lines.some(line => line.score >= 55)) {
+      layout.classic = true;
+      layout.trialAt = now;
+      run.queue = run.queue.filter(job => job.layout !== layout || job.line);
+    }
+    if (!layout.classic) return;
+    let shift = 0, bottomAdvanced = false;
+    for (const row of rows) {
+      const prior = old.find(entry => entry.event === row.event && !entry.missing);
+      if (!prior || row.seen !== now) continue;
+      const distance = prior.line.y - row.line.y;
+      shift = Math.max(shift, distance);
+      if (Math.abs(prior.line.y - floor) <= 2 && Math.abs(distance - 14) <= 2) {
+        bottomAdvanced = true;
+      }
+    }
+    const newest = lines.find(line => line.y >= floor - 2);
+    // A changed background can make the same digits look new. The amount
+    // may repeat on the lowest row only after a scroll or a visible gap.
+    if (!layout.bottom || bottomAdvanced || newest && layout.blankSince && now - layout.blankSince > 450) {
+      layout.bottom = {};
+    }
+    layout.blankSince = newest ? null : layout.blankSince ?? now;
+    for (const { line, seen, event } of rows) {
+      if (seen !== now || event.counted || event.queued || (event.attempts ?? 0) >= 5) continue;
+      if (line.y < floor - 2 && floor - line.y >= shift - 2) continue;
+      if (line === newest) event.bottom ??= layout.bottom;
+      if (run.queue.length >= MAX_QUEUE) { run.incomplete = true; continue; }
+      event.queued = true;
+      event.attempts = (event.attempts ?? 0) + 1;
+      run.queue.push({ source, line, event, at: event.at, layout });
+    }
+  }
+
   function sample(frame) {
     if (!video || !regions?.length || !run) return;
     if (frame) {
@@ -158,11 +257,30 @@ export function setupPickupCapture(onCount) {
       previous = [];
       tracked = [];
     }
+    if (run.walletBox && (!run.walletChecked || now - run.walletChecked >= 180)) {
+      run.walletChecked = now;
+      const box = run.walletBox;
+      const height = box.y1 - box.y0, width = box.x1 - box.x0;
+      const areaWidth = width + height * 1.5;
+      const outputWidth = Math.ceil(areaWidth * 14 / height);
+      canvas.width = outputWidth;
+      canvas.height = 14;
+      context.drawImage(frame ?? video, box.x0, box.y0, areaWidth, height, 0, 0, outputWidth, 14);
+      const visible = isWalletVisible(context.getImageData(0, 0, outputWidth, 14),
+        { x0: 0, y0: 0, x1: width * outputWidth / areaWidth, y1: 14 });
+      canvas.width = PICKUP_WIDTH;
+      if (!visible) {
+        run.earnings.closed(now);
+        run.walletBox = null;
+      }
+    }
+    const firstFrame = !run.lastFrameAt;
     const gap = run.lastFrameAt ? now - run.lastFrameAt : 0;
     if (gap > GAP_WARNING_MS) run.incomplete = true;
     // Slow delivery can still show the same notices in a later frame. Keep
     // their positions through short gaps so every slow frame isn't a baseline.
     if (gap > MAX_FRAME_GAP_MS) {
+      layout.rows = [];
       previous = [];
       tracked = [];
       previousSearch = undefined;
@@ -170,14 +288,28 @@ export function setupPickupCapture(onCount) {
     }
     run.lastFrameAt = now;
 
+    // Search the full notice area before scheduling speculative single-row
+    // OCR. One recognized game font has one queue, even on a busy scene.
+    const search = regions.find(region => region.search) ?? regions[0];
+    const searchHeight = search.search ? PICKUP_SEARCH_HEIGHT : PICKUP_HEIGHT;
+    if (canvas.height !== searchHeight) canvas.height = searchHeight;
+    context.drawImage(frame ?? video, search.x0, search.y0, search.x1 - search.x0, search.y1 - search.y0,
+      0, 0, PICKUP_WIDTH, searchHeight);
+    const searchImage = context.getImageData(0, 0, PICKUP_WIDTH, searchHeight);
+    trackAmounts(searchImage, layout, now, firstFrame || gap > MAX_FRAME_GAP_MS);
+
     for (const [band, region] of regions.entries()) {
+      if (layout.classic) break;
       const searching = region.search;
       if (layout.band !== undefined && (searching ? typeof layout.band !== 'string' : band !== layout.band)) continue;
       if (region.x1 > feedWidth + 1 || region.y1 > feedHeight + 1) continue;
       const height = searching ? PICKUP_SEARCH_HEIGHT : PICKUP_HEIGHT;
       if (canvas.height !== height) canvas.height = height;
-      context.drawImage(frame ?? video, region.x0, region.y0, region.x1 - region.x0, region.y1 - region.y0, 0, 0, PICKUP_WIDTH, height);
-      const source = context.getImageData(0, 0, PICKUP_WIDTH, height);
+      let source = searchImage;
+      if (region !== search) {
+        context.drawImage(frame ?? video, region.x0, region.y0, region.x1 - region.x0, region.y1 - region.y0, 0, 0, PICKUP_WIDTH, height);
+        source = context.getImageData(0, 0, PICKUP_WIDTH, height);
+      }
       if (!searching) trackStack(band, source);
       else {
         if (previousSearch) {
@@ -241,7 +373,7 @@ export function setupPickupCapture(onCount) {
   function sync(session, nextVideo, nextRegions) {
     if (run?.id !== session?.id) {
       if (run) run.queue.length = 0;
-      run = session ? { id: session.id, total: 0, count: 0, incomplete: false, queue: [], layout: { warningBands: new Set() } } : null;
+      run = session ? { id: session.id, earnings: createMesosCounter(session.initialMesos), total: 0, count: 0, incomplete: false, queue: [], layout: { warningBands: new Set() } } : null;
       previous = [];
       tracked = [];
       previousSearch = undefined;
@@ -293,7 +425,7 @@ export function setupPickupCapture(onCount) {
   function snapshot(id) {
     if (run?.id !== id || (!run.lastFrameAt && !run.count)) return null;
     return { total: run.total, count: run.count, incomplete: run.incomplete,
-      lastFrameAt: run.lastFrameAt, lastPickupAt: run.lastPickupAt, lastUnreadableAt: run.lastUnreadableAt, located: run.layout.band !== undefined || run.count > 0 };
+      lastFrameAt: run.lastFrameAt, lastPickupAt: run.lastPickupAt, lastUnreadableAt: run.lastUnreadableAt, located: run.layout.classic || run.layout.band !== undefined || run.count > 0 };
   }
 
   async function finish(id) {
@@ -308,5 +440,10 @@ export function setupPickupCapture(onCount) {
       partial: result.incomplete || !result.located || Boolean(processing) };
   }
 
-  return { sync, snapshot, finish };
+  function watchWallet(id, box, scale) {
+    if (run?.id !== id || !box) return;
+    run.walletBox = { x0: box.x0 / scale, x1: box.x1 / scale, y0: box.y0 / scale, y1: box.y1 / scale };
+    run.walletChecked = 0;
+  }
+  return { sync, snapshot, finish, watchWallet, earnings: id => run?.id === id ? run?.earnings : null };
 }
