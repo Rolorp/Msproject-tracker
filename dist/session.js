@@ -1,5 +1,5 @@
-import { profileClass, validClass } from './jobs.js?v=0.9.7';
-import { experienceToNext, knownExperienceBetween, canKeepLevel } from './experience.js?v=0.9.7';
+import { profileClass, validClass } from './jobs.js?v=0.9.8';
+import { experienceToNext, knownExperienceBetween, canKeepLevel } from './experience.js?v=0.9.8';
 
 export const MAX_LEVELS_PER_SESSION = 200;
 
@@ -80,7 +80,7 @@ export function recordLiveProgress(previous, values, session, capturedAt) {
   const next = { ...previous };
   const hours = activeMilliseconds(session, capturedAt) / 3_600_000;
   if (Number.isSafeInteger(values.mesos) && values.mesos >= 0) {
-    next.mesos = { value: values.mesos, capturedAt, rate: hours > 0 ? (values.mesos - session.initialMesos) / hours : null };
+    next.mesos = { value: values.mesos, capturedAt };
   }
   const exp = Number.isSafeInteger(values.exp) && values.exp >= 0 ? values.exp : null;
   if (exp === null) return next;
@@ -168,5 +168,33 @@ export function finishSession(session, data) {
     mesosPerHour: netMesos / hours,
     elapsedExpPerHour: expGained * 3_600_000 / elapsedMs,
     elapsedMesosPerHour: netMesos * 3_600_000 / elapsedMs
+  };
+}
+
+// A wallet reading can finish after newer pickups were recognized, or vice
+// versa. Reconcile against capture time and keep only post-frame notices.
+export function createMesosCounter(initial) {
+  let walletAt = -Infinity, frameAt = -Infinity, confirmed = 0, extra = 0, afterFrame = 0;
+  let closedAt = -Infinity;
+  return {
+    beginFrame(at) {
+      frameAt = at;
+      afterFrame = 0;
+    },
+    notice(value, at) {
+      if (at > walletAt) extra += value;
+      if (at > frameAt) afterFrame += value;
+    },
+    wallet(value, at) {
+      if (at !== frameAt || at <= walletAt) return;
+      confirmed = value - initial;
+      extra = afterFrame;
+      walletAt = at;
+    },
+    closed(at) {
+      closedAt = Math.max(closedAt, at);
+    },
+    get value() { return confirmed + (walletAt > closedAt ? 0 : extra); },
+    get verified() { return walletAt > closedAt; }
   };
 }

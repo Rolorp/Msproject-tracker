@@ -1,4 +1,4 @@
-import { hudGaugeRegions } from './ocr-panels.js?v=0.9.7';
+import { hudGaugeRegions } from './ocr-panels.js?v=0.9.8';
 
 export const PICKUP_WIDTH = 240;
 export const PICKUP_HEIGHT = 92;
@@ -36,16 +36,19 @@ function desktopEdge({ data, width }, bottom, scale, right) {
 
 export function pickupRegions(frame, marked, previous) {
   if (marked) return [marked];
-  const hud = hudGaugeRegions(frame) ?? hudGaugeRegions(frame, .73);
-  if (!hud && previous?.length) return previous;
+  const hud = hudGaugeRegions(frame, .87, true) ?? hudGaugeRegions(frame, .73, true);
+  if (hud?.fillPercent == null && previous?.length) return previous;
   const gap = hud && (hud.exp.x1 - hud.exp.x0) / 1.14;
-  const hudScale = gap > 30 ? gap / 103 : Math.min(frame.width / 1280, frame.height / 720);
+  const hudScale = gap > 30 ? gap / 108 : Math.min(frame.width / 1280, frame.height / 720);
   const estimatedBottom = hud ? hud.exp.y1 + gap * .18 : frame.height;
   const bottom = estimatedBottom < frame.height - 23 * hudScale ? estimatedBottom : frame.height;
   const right = desktopEdge(frame, bottom, hudScale, true);
   const left = desktopEdge(frame, bottom, hudScale, false);
   const windowScale = (right - left) / 1280;
-  const scale = Math.abs(windowScale - hudScale) < hudScale * .045 ? windowScale : hudScale;
+  // Ignore small changes in the first saturated pixel of a partially full gauge.
+  const snapped = Math.round(hudScale * 8) / 8;
+  const scale = Math.abs(snapped - hudScale) <= hudScale * .032 ? snapped
+    : Math.abs(windowScale - hudScale) < hudScale * .045 ? windowScale : hudScale;
   const regions = [238, 164].map(inset => {
     const y0 = Math.max(0, bottom - inset * scale);
     return { x0: Math.max(left, right - PICKUP_WIDTH * scale), x1: right,
@@ -134,40 +137,51 @@ export function pickupStackCandidates(current, previous) {
 export function pickupRowSimilarity(a, b) {
   if (!a || !b) return 0;
   let best = 0;
+  let tailPoints = 0;
+  for (let i = 50; i < a.mask.length; i += 72) {
+    for (let x = i; x < i + 22; x++) tailPoints += a.mask[x] + b.mask[x];
+  }
   for (const row of [-72, 0, 72]) {
-    let common = 0;
-    for (let i = 0; i < a.mask.length; i += 1) common += a.mask[i] && b.mask[i + row] ? 1 : 0;
-    best = Math.max(best, 2 * common / (a.points + b.points));
+    let common = 0, tailCommon = 0;
+    for (let i = 0; i < a.mask.length; i++) {
+      if (!a.mask[i] || !b.mask[i + row]) continue;
+      common++;
+      if (i % 72 >= 50) tailCommon++;
+    }
+    const full = 2 * common / (a.points + b.points);
+    const score = tailPoints >= 8 ? full * .65 + .35 * 2 * tailCommon / tailPoints : full;
+    best = Math.max(best, score);
   }
   return best;
 }
 
 export function pickupArrivals(previous, current) {
-  // A shift must explain the still-visible older lines. Include empty slots
-  // in place, but do not mistake a line fading out for an arrival.
-  let best = { shift: 0, score: -Infinity, matched: 0 };
-  for (let shift = 0; shift < ROWS; shift += 1) {
-    let score = -shift * .09;
-    let matched = 0;
-    for (let i = 0; i < ROWS - shift; i += 1) {
-      const older = previous[i + shift], newer = current[i];
-      const likeness = pickupRowSimilarity(older, newer);
-      if (likeness >= .68) {
-        score += likeness;
-        matched += 1;
-      } else if (newer && older) score -= .6;
-      else if (newer) score -= .46;
+  const stationary = current.map((row, i) => pickupRowSimilarity(previous[i], row));
+  let shift = 0, bestGain = 0;
+  // Compare the same visible rows under both hypotheses. Summing all six
+  // stationary rows against only five shifted rows favors a stationary log
+  // whenever notices share a phrase and only their amounts differ.
+  for (let offset = 1; offset < ROWS && current.at(-1); offset++) {
+    let gain = -offset * .09;
+    let moved = false;
+    for (let i = 0; i < ROWS - offset; i++) {
+      if (!current[i]) continue;
+      const similarity = pickupRowSimilarity(previous[i + offset], current[i]);
+      gain += similarity - stationary[i];
+      if (similarity >= .68 && similarity > stationary[i] + .04) moved = true;
     }
-    if (shift && !matched) continue;
-    if (score > best.score) best = { shift, score, matched };
+    if (moved && gain > bestGain) {
+      shift = offset;
+      bestGain = gain;
+    }
   }
-  let shift = best.shift;
+  const matched = stationary.some(score => score >= .68);
   let uncertain = false;
-  if (!shift && best.matched && !previous.at(-1) && current.at(-1)) {
+  if (!shift && matched && !previous.at(-1) && current.at(-1)) {
     // Older rows can stay in place while the empty bottom line is filled.
     return { shift: 0, slots: [ROWS - 1], uncertain: false };
   }
-  if (!shift && !best.matched && current.at(-1)) {
+  if (!shift && !matched && current.at(-1)) {
     if (previous.every(row => !row)) {
       if (current.some(row => !row)) shift = ROWS;
       else uncertain = true;
@@ -179,7 +193,9 @@ export function pickupArrivals(previous, current) {
 
 export function parsePickupMesos(text) {
   const normalized = String(text).normalize('NFKC').toLowerCase().trim();
-  const compact = normalized.replace(/\s+/g, '');
+  const compact = normalized.replace(/\s+/g, '')
+    .replace(/youhaveaainedmesos/, 'youhavegainedmesos')
+    .replace(/youhavegainedmeses/, 'youhavegainedmesos');
   const match = compact.match(/ga[i1l](?:n|m)edmes[o0][s5][.:]?[(\[]?\+(\d[\d,.]*)[)\]]?[.!]?$/);
   if (!match || match.index && !compact.slice(0, match.index).endsWith('have') &&
       !/\bga[i1l](?:n|m)ed\s*mes/.test(normalized)) return undefined;

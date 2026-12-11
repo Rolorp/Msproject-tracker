@@ -1,16 +1,33 @@
 import assert from 'node:assert/strict';
+import { createReadStream } from 'node:fs';
+import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { server } from '../server.mjs';
 
 const profile = await mkdtemp(join(tmpdir(), 'msproject-replay-'));
-server.listen(0, '127.0.0.1');
-await once(server, 'listening');
-const page = `http://127.0.0.1:${server.address().port}/`;
+const cliValue = key => process.argv.find(arg => arg.startsWith(key + '='))?.slice(key.length + 1);
+const videoPath = cliValue('--video');
+const videoSize = videoPath ? (await stat(videoPath)).size : 0;
+const replayServer = videoPath ? createServer((request, response) => {
+  if (request.url !== '/local-recording.mp4') return server.emit('request', request, response);
+  const match = /^bytes=(\d+)-(\d*)$/.exec(request.headers.range || '');
+  const start = Number(match?.[1] || 0);
+  const end = match?.[2] ? Math.min(Number(match[2]), videoSize - 1) : videoSize - 1;
+  if (start > end) return response.writeHead(416, { 'Content-Range': `bytes */${videoSize}` }).end();
+  response.writeHead(match ? 206 : 200, { 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes',
+    'Content-Length': end - start + 1, ...(match && { 'Content-Range': `bytes ${start}-${end}/${videoSize}` }) });
+  const stream = createReadStream(videoPath, { start, end });
+  stream.on('error', error => response.destroy(error)).pipe(response);
+  response.on('close', () => stream.destroy());
+}) : server;
+replayServer.listen(0, '127.0.0.1');
+await once(replayServer, 'listening');
+const page = `http://127.0.0.1:${replayServer.address().port}/`;
 const executable = process.env.CHROME_PATH || '/usr/bin/chromium';
 const args = process.env.CHROME_ARGS?.split(' ').filter(Boolean) || [];
 const browser = spawn(executable, ['--headless', '--disable-gpu', '--disable-background-networking',
@@ -27,6 +44,50 @@ async function waitFor(operation, label, timeout = 30000) {
     await delay(120);
   } while (performance.now() < end);
   throw new Error(`Tiempo agotado: ${label}`);
+}
+
+// Exercise the production notice reader without ever showing it a wallet.
+async function replayLocalVideo() {
+  const { setupPickupCapture } = await import('./pickup-capture.js');
+  const { pickupRegions } = await import('./pickup-log.js');
+  const video = document.createElement('video');
+  video.muted = true;
+  video.src = '/local-recording.mp4';
+  document.body.append(video);
+  await video.play();
+  const canvas = document.createElement('canvas');
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  const session = { id: 'replay', status: 'running', initialMesos: 0, activeMs: 0, resumedAt: Date.now() };
+  const amounts = [];
+  let previousTotal = 0, regions;
+  const capture = setupPickupCapture(() => {
+    const { total } = capture.snapshot(session.id);
+    amounts.push(total - previousTotal);
+    previousTotal = total;
+  });
+  function locate() {
+    context.drawImage(video, 0, 0);
+    const next = pickupRegions(context.getImageData(0, 0, canvas.width, canvas.height), undefined, regions);
+    if (!regions || next.length !== regions.length || next.some((box, i) =>
+      ['x0','x1','y0','y1'].some(key => Math.abs(box[key] - regions[i][key]) > 3))) regions = next;
+    capture.sync(session, video, regions);
+  }
+  locate();
+  const timer = setInterval(locate, 3500);
+  try {
+    await new Promise((resolve, reject) => {
+      video.onended = resolve;
+      video.onerror = () => reject(new Error('No se pudo reproducir la grabación.'));
+    });
+    capture.sync({ ...session, status: 'paused' }, video, regions);
+    return { amounts, summary: await capture.finish(session.id) };
+  } finally {
+    clearInterval(timer);
+    capture.sync(null, null, null);
+    video.remove();
+  }
 }
 
 function syntheticCapture(hud, inventory) {
@@ -205,6 +266,21 @@ try {
       return false;
     }
   }, 'carga del tracker');
+  if (videoPath) {
+    const result = await evaluate(`(${replayLocalVideo})()`);
+    console.log(JSON.stringify(result));
+    const expected = cliValue('--amounts');
+    if (expected) assert.deepEqual(result.amounts, expected.split(',').map(Number), 'secuencia de recogidas');
+  } else await runSyntheticReplay(evaluate);
+} finally {
+  socket?.close();
+  browser.kill();
+  replayServer.close();
+  await delay(400);
+  await rm(profile, { recursive: true, force: true });
+}
+
+async function runSyntheticReplay(evaluate) {
   const fixtures = await Promise.all(['capture-hud', 'capture-inventory'].map(async filename => {
     const bytes = await readFile(new URL(`../test/fixtures/${filename}.png`, import.meta.url));
     return `data:image/png;base64,${bytes.toString('base64')}`;
@@ -277,6 +353,20 @@ try {
           await waitFor(() => evaluate('!document.getElementById("screen-read").disabled'), 'lectura con el nivel tapado');
           assert.match(await evaluate('document.getElementById("screen-exp").textContent'), /Nv\. 46 · 85\.?921/);
           if (mode.clippedMap) assert.equal((await read()).map, 'Shallow Passage · Forgotten Entrance III');
+          await draw({ ...mode, walletX: 650, amount: '175,529', expGain: true });
+          await delay(250);
+          await click('screen-read');
+          const net = 'document.getElementById("screen-pickups").textContent';
+          await waitFor(() => evaluate(`${net}.replaceAll('.', '').startsWith('1159')`), 'saldo de inventario reconcilia el neto');
+          await waitFor(() => evaluate('!document.getElementById("screen-read").disabled'), 'fin de lectura del inventario');
+          await draw({ ...mode, expGain: true, notices: [] });
+          await delay(300);
+          await click('screen-read');
+          await waitFor(() => evaluate('!document.getElementById("screen-read").disabled'), 'inventario cerrado');
+          await draw({ ...mode, expGain: true, notices: ['You received EXP (+2)'] });
+          await delay(300);
+          await draw({ ...mode, expGain: true, notices: ['You received EXP (+2)', 'You have gained mesos (+4)'] });
+          await waitFor(() => evaluate(`${net}.replaceAll('.', '').startsWith('1163')`), 'continúa el neto tras cerrar el inventario');
           await draw({ ...mode, expGain: true });
           await delay(240);
           await click('stop');
@@ -290,11 +380,11 @@ try {
           await evaluate(`${finish}.requestSubmit()`);
           const saved = await waitFor(() => evaluate(`${history}.length === ${historyLength + 1} && ${history}[0]`), 'resultado guardado');
           assert.equal(saved.netMesos, -174370, 'saldo neto al guardar con saldo final cero');
-          assert.equal(saved.pickupSummary.mesos, 8);
-          assert.equal(saved.pickupSummary.notices, 2);
+          assert.equal(saved.pickupSummary.mesos, 12);
+          assert.equal(saved.pickupSummary.notices, 3);
           if (slow) assert.equal(saved.pickupSummary.partial, true, 'los huecos de vídeo quedan registrados');
         }
-        console.log(`${label} · EXP, nombre, mapa y saldo verificados${width === 2560 ? ' · dos recogidas de +4 sin duplicados y EXP 85.921 con nivel tapado' : ''}${width === 2560 && slow ? ' · fotogramas separados por al menos 1,15 s' : ''}`);
+        console.log(`${label} · EXP, nombre, mapa y saldo verificados${width === 2560 ? ' · avisos +4, conciliación con el inventario y EXP 85.921 con nivel tapado' : ''}${width === 2560 && slow ? ' · fotogramas separados por al menos 1,15 s' : ''}`);
       } catch (error) {
         const status = await evaluate(`['screen-review', 'screen-pickups', 'screen-pickups-status']
           .map(id => document.getElementById(id).textContent)`);
@@ -305,10 +395,4 @@ try {
       }
     }
   }
-} finally {
-  socket?.close();
-  browser.kill();
-  server.close();
-  await delay(400);
-  await rm(profile, { recursive: true, force: true });
 }

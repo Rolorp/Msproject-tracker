@@ -361,7 +361,7 @@ export function minimapHeaderRegions({ data, width, height }) {
     && y1 - y0 <= (x1 - x0) * .15);
 }
 
-export function hudGaugeRegions({ data, width, height }, startRatio = .87) {
+export function hudGaugeRegions({ data, width, height }, startRatio = .87, preferThreeGauges = false) {
   const tone = (x, y) => {
     const offset = (y * width + x) * 4;
     const r = data[offset], g = data[offset + 1], b = data[offset + 2];
@@ -372,6 +372,7 @@ export function hudGaugeRegions({ data, width, height }, startRatio = .87) {
   };
   const minRun = Math.max(5, Math.round(width * .003));
   const start = Math.round(height * startRatio);
+  let fallback;
   for (let y = height - 2; y > start; y -= 2) {
     const runs = [[], [], [], []];
     let kind = 0, left = 0;
@@ -398,16 +399,18 @@ export function hudGaugeRegions({ data, width, height }, startRatio = .87) {
       const top = Math.min(hpTop, mpTop);
       const fill = yellow.find(run => run.x >= mp.x + gap * .95 && run.x <= mp.x + gap * 1.13 &&
         run.width >= gap * .07 && run.width <= gap * 1.13 && firstRow(run, 3) >= top - gap * .035);
-      return {
+      const regions = {
         identity: hudIdentityBox(height, hp.x, gap, top),
         fillPercent: fill && Math.min(100, fill.width * 100 / (gap * 1.06)),
         exp: { x0: Math.max(0, mp.x + gap * .94), x1: Math.min(width, mp.x + gap * 2.08),
           y0: Math.max(0, top - gap * .145), y1: top - gap * .025 },
         level: hudLevelBox(height, hp.x, gap, top)
       };
+      if (!preferThreeGauges || fill) return regions;
+      fallback ??= regions;
     }
   }
-  return null;
+  return fallback ?? null;
 }
 
 function clipRegions(regions, width, height) {

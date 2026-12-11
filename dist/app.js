@@ -1,11 +1,11 @@
-import { createSession, activeMilliseconds, pauseSession, resumeSession, stopSession, finishSession, fillSessionDetails, sameCharacterName, MAX_LEVELS_PER_SESSION } from './session.js?v=0.9.7';
-import { experienceToNext } from './experience.js?v=0.9.7';
-import { saveProfile } from './profile.js?v=0.9.7';
-import { emptyState, restoreState } from './state.js?v=0.9.7';
-import { setupImageImport } from './ocr.js?v=0.9.7';
-import { setupScreenCapture } from './screen-capture.js?v=0.9.7';
-import { ATTRIBUTES, CHARACTER_FIELDS, COMBAT_FIELDS, PROGRESS_FIELDS } from './character-fields.js?v=0.9.7';
-import { JOBS, profileClass, classLabel, validClass } from './jobs.js?v=0.9.7';
+import { createSession, activeMilliseconds, pauseSession, resumeSession, stopSession, finishSession, fillSessionDetails, sameCharacterName, MAX_LEVELS_PER_SESSION } from './session.js?v=0.9.8';
+import { experienceToNext } from './experience.js?v=0.9.8';
+import { saveProfile } from './profile.js?v=0.9.8';
+import { emptyState, restoreState } from './state.js?v=0.9.8';
+import { setupImageImport } from './ocr.js?v=0.9.8';
+import { setupScreenCapture } from './screen-capture.js?v=0.9.8';
+import { ATTRIBUTES, CHARACTER_FIELDS, COMBAT_FIELDS, PROGRESS_FIELDS } from './character-fields.js?v=0.9.8';
+import { JOBS, profileClass, classLabel, validClass } from './jobs.js?v=0.9.8';
 
 const STORAGE_KEY = 'msproject-tracker.v1';
 const $ = id => document.getElementById(id);
@@ -306,11 +306,6 @@ function renderResults() {
   $('result-exp-rate').textContent = numberFormat.format(elapsed ? result.elapsedExpPerHour : result.expPerHour);
   $('result-mesos').textContent = numberFormat.format(result.netMesos);
   $('result-mesos-rate').textContent = numberFormat.format(elapsed ? result.elapsedMesosPerHour : result.mesosPerHour);
-  const pickups = $('result-pickups');
-  const detected = result.pickupSummary;
-  pickups.hidden = !detected;
-  pickups.textContent = detected
-    ? `Mesos detectados ${numberFormat.format(detected.mesos)} · ${numberFormat.format(detected.mesos * 3_600_000 / result.activeMs)} mesos/h de tiempo activo${detected.partial ? ' · lectura parcial' : ''}` : '';
   $('result-duration').textContent = `${dateFormat.format(result.startedAt)} · Tiempo activo ${formatDuration(result.activeMs)} · Tiempo total ${formatDuration(result.elapsedMs)}`;
   renderProfileSnapshot(result.characterSnapshot);
 }

@@ -24,6 +24,23 @@ test('counts both arriving rows in a burst, without inferring a completely repla
   assert.deepEqual(pickupArrivals(rows.slice(0, 6), Array(6).fill(glyphs(655))), { shift: 0, slots: [], uncertain: true });
 });
 
+test('reads consecutive pickups when only the digits change in a full notice stack', () => {
+  const rows = Array.from({ length: 8 }, (_, digit) => {
+    const mask = new Uint8Array(864);
+    // The identical phrase occupies most of every row. Each amount has
+    // different bright strokes at the right edge.
+    for (let y = 2; y < 9; y++) {
+      mask.fill(1, y * 72 + 2, y * 72 + 50);
+      mask[y * 72 + 51 + digit * 2] = 1;
+    }
+    return { mask, points: 343 };
+  });
+  const first = rows.slice(0, 6);
+  assert.deepEqual(pickupArrivals(first, rows.slice(1, 7)).slots, [5]);
+  assert.deepEqual(pickupArrivals(first, rows.slice(2, 8)).slots, [4, 5]);
+  assert.deepEqual(pickupArrivals(first, first).slots, []);
+});
+
 test('uses a marked region and keeps automatic regions inside captures', () => {
   const region = { x0: 840, x1: 1279, y0: 410, y1: 668 };
   assert.deepEqual(pickupRegions({}, region), [region]);
@@ -82,10 +99,25 @@ test('reads positive mesos notices without interpreting EXP, items or broken amo
   assert.equal(parsePickupMesos('You have gained mesos (+150)'), 150);
   assert.equal(parsePickupMesos('You have galmed mes0s (+4)'), 4);
   assert.equal(parsePickupMesos('~ P) You have gained mesos (+4)'), 4);
+  assert.equal(parsePickupMesos('You have aained mesos (+4)'), 4);
+  assert.equal(parsePickupMesos('You have gained meses (+4)'), 4);
   assert.equal(parsePickupMesos('gained mesos (+25)'), 25);
   assert.equal(parsePickupMesos('regained mesos (+25)'), undefined);
   assert.equal(parsePickupMesos('You received EXP (+150)'), undefined);
   assert.equal(parsePickupMesos('You have gained mesos (+1,23)'), undefined);
   assert.equal(parsePickupMesos('You have gained mesos (+1,2O0)'), undefined);
   assert.equal(parsePickupMesos('Orange Potion x1 earned. (Use)'), undefined);
+});
+
+test('each matching notice keeps its identity as it scrolls, even at slow frame rates', async () => {
+  const { followPickupNotices } = await import('../dist/pickup-notices.js');
+  const line = y => ({ x: 163, y, signature: [1, 0, 3, 5] });
+  const first = followPickupNotices([], [line(144)], 100, true);
+  assert.ok(first[0].event.baseline);
+  const two = followPickupNotices(first, [line(130), line(144)], 1300, false);
+  assert.equal(two[0].event, first[0].event);
+  assert.notEqual(two[1].event, first[0].event);
+  assert.equal(two[1].event.at, 1300);
+  const still = followPickupNotices(two, [line(130), line(144)], 2700, false);
+  assert.deepEqual(still.map(row => row.event), two.map(row => row.event));
 });

@@ -106,3 +106,21 @@ En las capturas del 10 de diciembre se leen nivel 48, 154.997 EXP, 206.980 mesos
 - **Reproducción.** Ejecutar `node scripts/replay-capture.mjs --slow` tras `npm ci` y `npm run build`, con Chromium disponible. El ensayo cubre 720p, 1080p, 1440p y 2160p a pantalla completa y en ventana desplazada. A 1440p verifica dos recogidas iguales entre avisos de EXP y objetos, la actualización de 82.689 a 85.921 EXP con la insignia tapada, y el guardado con saldo final cero. El ensayo en ventana usa el minimapa sin título y la ruta de vídeo compatible sin lector directo de pista. Son secuencias sintéticas en Chromium para Linux. Las capturas del usuario aportan los valores de referencia visuales. Queda pendiente la comprobación en macOS con el juego abierto.
 
 [Ensayo en Chromium](../scripts/replay-capture.mjs) · [Lector de recogidas](../dist/pickup-capture.js) · [Lectura de la barra y el minimapa](../dist/ocr-image.js)
+
+## Mesos en vivo y conciliación con el inventario en la versión 0.9.8
+
+El MP4 de la sesión del 11 de diciembre mide 2560 × 1440. Al revisar las filas del vídeo en orden aparecen 14 recogidas, incluidas varias de +78 entre mensajes de EXP y objetos. Los importes son 80, 84, 90, 94, 87, 86, 84, 78, 79, 87, 78, 78, 76 y 78. Suman 1.159. En las capturas del tracker anterior quedaron registrados 54 y la diferencia entre inventarios dio 1.159.
+
+El menú inferior podía parecer un par de barras HP y MP. Esa referencia cambiaba tanto la altura de las filas como el ancho reservado para los dígitos. En fondos móviles, una misma cifra también podía parecer un aviso nuevo. El localizador prefiere las tres barras y conserva la última geometría fiable. Para la tipografía del cliente, busca los trazos de «mesos (+» en la zona derecha, verifica el ancho y la lectura del número en dos pasadas y sigue el desplazamiento del aviso. El OCR de texto sigue disponible para otras tipografías y para las zonas marcadas. [Localización](../dist/pickup-log.js) · [Seguimiento de filas](../dist/pickup-notices.js) · [Lectura de importes](../dist/pickup-capture.js)
+
+La tarjeta de sesión calcula una única tasa sobre el tiempo activo. El saldo del inventario corrige el acumulado tanto al alza como a la baja. Se usa el instante del fotograma para distinguir las recogidas que ya incluía el inventario de las que ocurrieron después, aunque el OCR termine en otro orden. El resultado usa el saldo final, con los ajustes de transferencias y consumibles que introduzca el jugador. [Cálculo](../dist/session.js) · [Formulario](../dist/screen-capture.js)
+
+Para repetir la comprobación con el MP4 original guardado en el equipo, ejecuta el siguiente comando tras preparar el OCR local. El lector reproduce los avisos en Chromium y compara cada importe en orden antes de cualquier conciliación. El archivo de vídeo se sirve solo en la interfaz local durante la prueba.
+
+```sh
+node scripts/replay-capture.mjs --video="/ruta/a/partida.mp4" --amounts=80,84,90,94,87,86,84,78,79,87,78,78,76,78
+```
+
+El lector en Chromium reprodujo los 14 importes del MP4 en el mismo orden y acumuló 1.159 sin recibir el saldo. El indicador interno de lectura parcial se mantuvo activo ante interrupciones de fotogramas, aunque en esta grabación todas las recogidas coincidieron con la revisión visual.
+
+La matriz sintética se ejecuta con `node scripts/replay-capture.mjs --slow`. Cubre 720p, 1080p, 1440p y 2160p a pantalla completa y en ventana desplazada. A 1440p comprueba las recogidas repetidas, la corrección del neto de 8 a 1.159, otra recogida hasta 1.163 y la finalización con saldo cero. La grabación de referencia cubre una partida en 1440p. [Ensayo](../scripts/replay-capture.mjs) · [Pruebas del contador](../test/session.test.js)

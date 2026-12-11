@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSession, activeMilliseconds, pauseSession, resumeSession, stopSession, finishSession, recordLiveProgress, freshFinishReading, fillSessionDetails } from '../dist/session.js';
+import { createSession, activeMilliseconds, pauseSession, resumeSession, stopSession, finishSession, recordLiveProgress, freshFinishReading, fillSessionDetails, createMesosCounter } from '../dist/session.js';
 import { estimateNextLevel } from '../dist/experience.js';
 
 const initial = { character: 'Mapler', map: 'Mapa de prueba', level: 30, exp: 200, mesos: 1000 };
@@ -34,7 +34,7 @@ test('calcula tasas activas y totales con unidades correctas', () => {
 test('la lectura en vivo conserva el último saldo y usa el tiempo activo de cada lectura', () => {
   const resumed = resumeSession(pauseSession(start(), 61_000), 121_000);
   const withBalance = recordLiveProgress({}, { level: 30, exp: 200, mesos: 1500 }, resumed, 181_000);
-  assert.deepEqual(withBalance.mesos, { value: 1500, rate: 15000, capturedAt: 181_000 });
+  assert.deepEqual(withBalance.mesos, { value: 1500, capturedAt: 181_000 });
   const withoutInventory = recordLiveProgress(withBalance, { level: 30, exp: 150, expPercent: 5 }, resumed, 241_000);
   assert.equal(withoutInventory.exp.rate, -1000);
   assert.equal(withoutInventory.mesos, withBalance.mesos);
@@ -177,4 +177,28 @@ test('rechaza entradas incompletas, duraciones nulas y transiciones repetidas', 
   assert.throws(() => pauseSession(pauseSession(start(), 2000), 3000));
   assert.throws(() => finishSession(stopSession(start(), 5000), { ...final, level: 29 }));
   assert.throws(() => finishSession(stopSession(start(), 5000), { ...final, mesos: 1.2 }));
+});
+
+test('el saldo reconcilia avisos tardíos y conserva recogidas posteriores al fotograma', () => {
+  const meter = createMesosCounter(255854);
+  meter.notice(54, 100);
+  assert.equal(meter.value, 54);
+  meter.beginFrame(200);
+  meter.notice(78, 201);
+  meter.wallet(257013, 200);
+  assert.equal(meter.value, 1159);
+  meter.notice(90, 195);
+  meter.wallet(257013, 200);
+  assert.equal(meter.value, 1159);
+  meter.beginFrame(250);
+  meter.closed(250);
+  assert.equal(meter.value, 1237);
+  meter.notice(84, 260);
+  assert.equal(meter.value, 1321);
+  meter.beginFrame(300);
+  meter.wallet(255850, 300);
+  assert.equal(meter.value, -4);
+  meter.beginFrame(400);
+  meter.wallet(0, 400);
+  assert.equal(meter.value, -255854);
 });
