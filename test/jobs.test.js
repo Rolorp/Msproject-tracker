@@ -4,7 +4,7 @@ import { JOBS, parseClass, profileClass, validClass } from '../dist/jobs.js';
 import { extractValues } from '../dist/ocr-parser.js';
 import { saveProfile } from '../dist/profile.js';
 
-test('ofrece solo cuatro jobs y valida las diez especializaciones correspondientes', () => {
+test('offers four jobs and validates their ten specializations', () => {
   assert.equal(Object.keys(JOBS).length, 4);
   assert.equal(Object.values(JOBS).flat().length, 10);
   for (const [job, names] of Object.entries(JOBS)) {
@@ -20,14 +20,14 @@ test('ofrece solo cuatro jobs y valida las diez especializaciones correspondient
   assert.throws(() => saveProfile([], { job: 'Magician', specialization: 'Hunter' }, 'id', 1));
 });
 
-test('separa perfiles anteriores al editarlos sin modificar el registro original', () => {
+test('splits older profiles when editing without modifying the original record', () => {
   const previous = { job: 'MAGICIAN / WIZARD-FIRE/POISON' };
   assert.deepEqual(profileClass(previous), { job: 'Magician', specialization: 'Wizard (Fire/Poison)' });
   assert.equal(previous.job, 'MAGICIAN / WIZARD-FIRE/POISON');
   assert.deepEqual(profileClass({ job: 'Bandit' }), { job: 'Thief', specialization: 'Bandit' });
 });
 
-test('extrae los dos campos y no asigna especializaciones incompatibles', () => {
+test('extracts both fields and rejects incompatible specializations', () => {
   assert.deepEqual(extractValues('JOB MAGICIAN\nSPECIALIZATION WIZARD-FIRE/POISON\nLEVEL 45').values,
     { job: 'Magician', specialization: 'Wizard (Fire/Poison)', level: 45 });
   assert.deepEqual(extractValues('JOB WARRIOR\nSPECIALIZATION BANDIT').values, {});

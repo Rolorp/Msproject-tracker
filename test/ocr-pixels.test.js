@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { balanceDigits, resizePixels, panelPixels, trimBalanceBorders } from '../dist/ocr-pixels.js';
 
-test('el escalado tiene resultados definidos por píxel sin depender del Canvas del navegador', () => {
+test('scales pixels deterministically across browser Canvas implementations', () => {
   const source = { width: 2, height: 2, data: Uint8ClampedArray.from([0,0,0,255, 100,100,100,255, 200,200,200,255, 252,252,252,255]) };
   const whole = { x0: 0, y0: 0, x1: 2, y1: 2 };
   assert.deepEqual([...resizePixels(source, whole, 1, 1).data], [138,138,138,255]);
@@ -11,7 +11,7 @@ test('el escalado tiene resultados definidos por píxel sin depender del Canvas 
   assert.deepEqual([...crop.data], [252,252,252,255]);
 });
 
-test('los recortes mantienen el margen blanco y producen una variante binaria estable', () => {
+test('crops preserve white margins and produce a stable binary variant', () => {
   const source = { width: 2, height: 2, data: Uint8ClampedArray.from([0,0,0,255, 100,100,100,255, 200,200,200,255, 252,252,252,255]) };
   for (const options of [{}, { invert: true }, { binary: true }]) {
     const result = panelPixels(source, { x0: 0, y0: 0, x1: 2, y1: 2 }, options);
@@ -22,7 +22,7 @@ test('los recortes mantienen el margen blanco y producen una variante binaria es
   }
 });
 
-test('retira los bordes de la casilla sin recortar horizontalmente el saldo', () => {
+test('removes cell borders while preserving the horizontal balance extent', () => {
   const width = 30, height = 10;
   const data = new Uint8ClampedArray(width * height * 4).fill(255);
   data.fill(80, 0, width * 8);
@@ -31,7 +31,7 @@ test('retira los bordes de la casilla sin recortar horizontalmente el saldo', ()
   assert.deepEqual(trimBalanceBorders({ data, width, height }, box), { ...box, y0: 2, y1: 9 });
 });
 
-test('encuadra los dígitos de la derecha y rechaza marcas separadas que podrían ser un prefijo', () => {
+test('frames right-aligned digits and rejects separated potential prefix marks', () => {
   const width = 230, height = 112;
   const data = new Uint8ClampedArray(width * height * 4).fill(255);
   const pixels = { data, width, height };

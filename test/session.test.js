@@ -7,7 +7,7 @@ const initial = { character: 'Mapler', map: 'Mapa de prueba', level: 30, exp: 20
 const final = { level: 30, exp: 800, mesos: 2500 };
 const start = () => createSession(initial, 1000, 'test-session');
 
-test('una letra extra al final solo se tolera con nivel y clase compatibles y sin perfil vinculado', () => {
+test('only tolerates an extra trailing letter with compatible level and class and no linked profile', () => {
   const identity = { job: 'Magician', specialization: 'Wizard (Fire/Poison)' };
   const session = { ...start(), character: 'MaplePilota', ...identity };
   const reading = { name: 'MaplePilot', level: 30, ...identity };
@@ -23,7 +23,7 @@ test('una letra extra al final solo se tolera con nivel y clase compatibles y si
   assert.equal(matchesCapture({ ...session, character: 'MaplePilot' }, { ...reading, name: 'MaplePilot2' }), false);
 });
 
-test('el tiempo se recupera desde marcas de tiempo y excluye las pausas', () => {
+test('recovers elapsed time from timestamps and excludes pauses', () => {
   const session = JSON.parse(JSON.stringify(start()));
   assert.equal(activeMilliseconds(session, 61_000), 60_000);
   const paused = pauseSession(session, 61_000);
@@ -35,7 +35,7 @@ test('el tiempo se recupera desde marcas de tiempo y excluye las pausas', () => 
   assert.throws(() => stopSession(stopped, 999_000));
 });
 
-test('calcula tasas activas y totales con unidades correctas', () => {
+test('calculates active and total rates with correct units', () => {
   const paused = pauseSession(start(), 1_801_000);
   const result = finishSession(stopSession(paused, 3_601_000), final);
   assert.equal(result.expGained, 600);
@@ -47,7 +47,7 @@ test('calcula tasas activas y totales con unidades correctas', () => {
   assert.equal(result.activeMs, 1_800_000);
 });
 
-test('la lectura en vivo conserva el último saldo y usa el tiempo activo de cada lectura', () => {
+test('live reading preserves the last balance and uses active time at each read', () => {
   const resumed = resumeSession(pauseSession(start(), 61_000), 121_000);
   const withBalance = recordLiveProgress({}, { level: 30, exp: 200, mesos: 1500 }, resumed, 181_000);
   assert.deepEqual(withBalance.mesos, { value: 1500, capturedAt: 181_000 });
@@ -57,7 +57,7 @@ test('la lectura en vivo conserva el último saldo y usa el tiempo activo de cad
   assert.equal(recordLiveProgress(withoutInventory, { mesos: 0 }, resumed, 241_000).mesos.value, 0);
 });
 
-test('confirma un nivel nuevo antes de actualizar la tasa con la tabla local', () => {
+test('confirms a new level before updating the rate using the local table', () => {
   const session = start();
   const first = recordLiveProgress({}, { level: 30, exp: 400 }, session, 61_000);
   const pending = recordLiveProgress(first, { level: 31, exp: 20 }, session, 71_000);
@@ -72,7 +72,7 @@ test('confirma un nivel nuevo antes de actualizar la tasa con la tabla local', (
   assert.equal(staleLevel.exp, accepted.exp);
 });
 
-test('mantiene el nivel y la tasa si desaparece la insignia y confirma cambios en fotogramas distintos', () => {
+test('preserves level and rate when the badge disappears and confirms changes across distinct frames', () => {
   const session = createSession({ ...initial, level: 48, exp: 154000 }, 1000, 'badge');
   const first = recordLiveProgress({}, { level: 48, exp: 154997 }, session, 61_000);
   const updated = recordLiveProgress(first, { exp: 155000, expPercent: 25.64 }, session, 62_000);
@@ -88,7 +88,7 @@ test('mantiene el nivel y la tasa si desaparece la insignia y confirma cambios e
   assert.equal(recordLiveProgress(gap, { level: 49, exp: 35 }, session, 66_000).exp.level, 49);
 });
 
-test('estima el siguiente nivel con la EXP absoluta y el ritmo mostrado', () => {
+test('estimates the next level using absolute EXP and the displayed rate', () => {
   const estimate = estimateNextLevel(46, 111_402, 200_000);
   assert.deepEqual(estimate, { level: 47, remainingExp: 399_018, minutes: 119.7054 });
   for (const rate of [0, -10, null]) {
@@ -100,7 +100,7 @@ test('estima el siguiente nivel con la EXP absoluta y el ritmo mostrado', () => 
   assert.equal(estimateNextLevel(100, 0, 200_000), null);
 });
 
-test('calcula la EXP en vivo y al guardar varios niveles sin requisitos manuales', () => {
+test('calculates live and saved EXP across multiple levels without manual requirements', () => {
   const session = createSession({ ...initial, level: 46, exp: 111_402 }, 1000, 'multi-level');
   const ending = { ...final, level: 48, exp: 10_000 };
   const pending = recordLiveProgress({}, ending, session, 3_596_000);
@@ -112,7 +112,7 @@ test('calcula la EXP en vivo y al guardar varios niveles sin requisitos manuales
   assert.equal(live.exp.rate, result.expPerHour);
 });
 
-test('registra la llegada al nivel 100 y solo pide requisitos fuera de la tabla', () => {
+test('records reaching level 100 and only requests requirements outside the table', () => {
   const session = createSession({ ...initial, level: 99, exp: 9_482_161_500 }, 1000, 'level-cap');
   const stopped = stopSession(session, 3_601_000);
   assert.equal(finishSession(stopped, { ...final, level: 100, exp: 0 }).expGained, 48);
@@ -124,7 +124,7 @@ test('registra la llegada al nivel 100 y solo pide requisitos fuera de la tabla'
   assert.equal(recordLiveProgress(first, { level: 101, exp: 825 }, session, 3_601_000).exp.rate, null);
 });
 
-test('una lectura de solo porcentaje conserva la EXP absoluta, su hora y su tasa', () => {
+test('percentage-only reads preserve absolute EXP, its timestamp, and its rate', () => {
   const session = start();
   const first = recordLiveProgress({}, { level: 30, exp: 400 }, session, 61_000);
   const percentOnly = recordLiveProgress(first, { level: 30, expPercent: 35.92, mesos: 12 }, session, 71_000);
@@ -132,7 +132,7 @@ test('una lectura de solo porcentaje conserva la EXP absoluta, su hora y su tasa
   assert.equal(percentOnly.mesos.value, 12);
 });
 
-test('usa todos los requisitos manuales cuando se superan varios niveles', () => {
+test('uses all manual requirements when advancing multiple levels', () => {
   const stopped = stopSession(start(), 3_601_000);
   const result = finishSession(stopped, { ...final, level: 32, exp: 100, expRequirements: [1000, 1500] });
   assert.equal(result.expGained, 2400);
@@ -141,7 +141,7 @@ test('usa todos los requisitos manuales cuando se superan varios niveles', () =>
   assert.throws(() => finishSession(stopped, { ...final, level: 31, expRequirements: [100] }));
 });
 
-test('ajusta transferencias y consumibles sin descontar de nuevo las compras del saldo', () => {
+test('adjusts transfers and consumables while counting balance purchases once', () => {
   const result = finishSession(stopSession(start(), 3_601_000), {
     ...final, deposits: 1000, withdrawals: 200, inventoryCost: 300
   });
@@ -149,13 +149,13 @@ test('ajusta transferencias y consumibles sin descontar de nuevo las compras del
   assert.equal(result.mesosPerHour, 400);
 });
 
-test('conserva pérdidas reales de EXP y mesos', () => {
+test('preserves real EXP and mesos losses', () => {
   const result = finishSession(stopSession(start(), 3_601_000), { ...final, exp: 100, mesos: 500 });
   assert.equal(result.expGained, -100);
   assert.equal(result.netMesos, -500);
 });
 
-test('reutiliza la lectura final completa hasta dos segundos después de capturarla', () => {
+test('reuses a complete final read up to two seconds after capture', () => {
   const reading = { values: { ...final, mesos: 0 }, capturedAt: 5000 };
   assert.equal(freshFinishReading(reading, 7000), reading);
   assert.equal(freshFinishReading(reading, 7001), null);
@@ -164,7 +164,7 @@ test('reutiliza la lectura final completa hasta dos segundos después de captura
   assert.equal(freshFinishReading({ ...reading, values: { ...final, level: undefined } }, 6000), null);
 });
 
-test('guarda job y especialización registrados aunque el mapa quede vacío', () => {
+test('saves recorded job and specialization with an empty map', () => {
   const session = createSession({ ...initial, map: '', job: 'Magician', specialization: 'Cleric' }, 1000, 'identity');
   assert.equal(session.job, 'Magician');
   assert.equal(session.specialization, 'Cleric');
@@ -172,7 +172,7 @@ test('guarda job y especialización registrados aunque el mapa quede vacío', ()
   assert.throws(() => createSession({ ...initial, job: 'Thief', specialization: 'Cleric' }, 1000, 'invalid'));
 });
 
-test('completa datos opcionales durante la sesión y conserva los datos ya registrados', () => {
+test('fills optional data during a session and preserves recorded values', () => {
   const running = createSession({ ...initial, character: '', map: '' }, 1000, 'capture');
   const details = { name: 'NinaInverse', job: 'Magician', specialization: 'Wizard (Fire/Poison)', map: 'Kerning City Subway' };
   const enriched = fillSessionDetails(running, details);
@@ -184,7 +184,7 @@ test('completa datos opcionales durante la sesión y conserva los datos ya regis
   assert.equal(enriched.startedAt, running.startedAt);
 });
 
-test('rechaza entradas incompletas, duraciones nulas y transiciones repetidas', () => {
+test('rejects incomplete input, zero durations, and repeated transitions', () => {
   assert.throws(() => createSession({ ...initial, exp: '' }, 0, 'invalid'));
   assert.throws(() => createSession({ ...initial, mesos: -1 }, 0, 'invalid'));
   assert.throws(() => finishSession(stopSession(start(), 1000), final));
@@ -195,7 +195,7 @@ test('rechaza entradas incompletas, duraciones nulas y transiciones repetidas', 
   assert.throws(() => finishSession(stopSession(start(), 5000), { ...final, mesos: 1.2 }));
 });
 
-test('el saldo reconcilia avisos tardíos y conserva recogidas posteriores al fotograma', () => {
+test('balance reconciles late notices and preserves pickups after the frame', () => {
   const meter = createMesosCounter(255854);
   meter.notice(54, 100);
   assert.equal(meter.value, 54);

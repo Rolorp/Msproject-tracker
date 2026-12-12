@@ -23,4 +23,4 @@ for (const file of await readdir(core)) {
 await cp(join(modules, '@tesseract.js-data/eng/4.0.0'), join(destination, 'lang'), { recursive: true });
 await cp(join(modules, '@tesseract.js-data/eng/README.md'), join(destination, 'lang/README.md'));
 await cp(join(modules, '@tesseract.js-data/eng/package.json'), join(destination, 'lang/package.json'));
-console.log('Lector de imágenes preparado en dist/vendor.');
+console.log('Image reader prepared in dist/vendor.');

@@ -3,7 +3,7 @@
   "version": "0.9.9",
   "private": true,
   "type": "module",
-  "description": "Registro de sesiones de MapleStory Classic World",
+  "description": "MapleStory Classic World session tracker",
   "scripts": {
     "build": "node scripts/prepare-ocr.mjs",
     "predev": "npm run build",

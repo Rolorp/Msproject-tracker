@@ -16,7 +16,7 @@ function request(url) {
   });
 }
 
-test('sirve la entrada y los módulos desde dist', async () => {
+test('serves the entry point and modules from dist', async () => {
   const entry = await request('/');
   assert.equal(entry.status, 200);
   assert.match(entry.body.toString(), /<title>MSproject tracker<\/title>/);
@@ -26,7 +26,7 @@ test('sirve la entrada y los módulos desde dist', async () => {
   assert.equal(module.headers['Content-Type'], 'text/javascript; charset=utf-8');
 });
 
-test('limita los archivos al directorio estático y responde a rutas inexistentes', async () => {
+test('restricts files to the static directory and handles missing routes', async () => {
   assert.equal((await request('/%2e%2e%2fpackage.json')).status, 403);
   assert.equal((await request('/no-existe')).status, 404);
 });

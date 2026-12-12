@@ -5,7 +5,7 @@ import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryFooterRe
 import { panelImage } from './helpers/panel-image.js';
 import { pickupRegions } from '../dist/pickup-log.js';
 
-test('localiza la EXP y el nivel con la barra inferior centrada en una ventana ancha', () => {
+test('locates EXP and level in a centered HUD within a wide window', () => {
   const width = 2560, height = 1440;
   const data = new Uint8ClampedArray(width * height * 4);
   const paint = (x0, x1, rgb) => {
@@ -20,7 +20,7 @@ test('localiza la EXP y el nivel con la barra inferior centrada en una ventana a
   assert.ok(regions.level.x0 <= 624 && regions.level.x1 > 667 && regions.level.y1 >= 1419);
 });
 
-test('prefiere el centro de las tres barras a los botones y las divisiones del borde de EXP', () => {
+test('prefers the center of three bars over buttons and EXP border divisions', () => {
   const width = 2560, height = 1440;
   const data = new Uint8ClampedArray(width * height * 4);
   function bar(x, y, length, bottom, rgb) {
@@ -55,7 +55,7 @@ test('prefiere el centro de las tres barras a los botones y las divisiones del b
   assert.ok(flashing.hasLevelBadge && flashing.exp.x0 < 1358);
 });
 
-test('localiza la cabecera del minimapa en la parte inferior derecha con dos escalas', () => {
+test('locates the minimap header at the bottom right at two scales', () => {
   for (const scale of [1, 2]) {
     const width = 1280 * scale, height = 720 * scale;
     const data = new Uint8ClampedArray(width * height * 4);
@@ -70,7 +70,7 @@ test('localiza la cabecera del minimapa en la parte inferior derecha con dos esc
   }
 });
 
-test('identifica filas por estructura de paneles y la casilla de mesos', () => {
+test('identifies rows from panel structure and the mesos cell', () => {
   const regions = detectPanelRegions(panelImage());
   assert.equal(regions.length, 23);
   assert.deepEqual(regions.slice(0, 7).map(region => region.label), ['NAME', 'JOB', 'LEVEL', 'HP', 'MP', 'EXP', 'FAME']);
@@ -79,7 +79,7 @@ test('identifica filas por estructura de paneles y la casilla de mesos', () => {
   assert.ok(regions.every(region => region.x1 > region.x0 && region.y1 > region.y0));
 });
 
-test('la detección sigue los paneles cuando se desplazan', () => {
+test('detection follows moved panels', () => {
   const original = detectPanelRegions(panelImage());
   const image = panelImage({ offset: 97 });
   const verticalOffset = 145;
@@ -92,7 +92,7 @@ test('la detección sigue los paneles cuando se desplazan', () => {
     Math.abs(region.y0 - original[index].y0 - verticalOffset) < 2));
 });
 
-test('el inventario puede estar a la derecha de la ficha y de sus detalles', () => {
+test('inventory can appear to the right of stats and details', () => {
   const original = panelImage();
   const width = 1400;
   const moved = { width, height: original.height, data: new Uint8ClampedArray(width * original.height * 4).fill(255) };
@@ -109,18 +109,18 @@ test('el inventario puede estar a la derecha de la ficha y de sus detalles', () 
   assert.ok(regions.some(region => region.label === 'MESOS' && region.x0 > 900));
 });
 
-test('una ficha o unos detalles incompletos conservan los campos sin identificación', () => {
+test('incomplete stats or detail panels leave fields unidentified', () => {
   const incompleteCharacter = detectPanelRegions(panelImage({ pinkCount: 6 }));
   assert.ok(incompleteCharacter.every(region => !['NAME', 'HP', 'STR', 'ABILITY POINT'].includes(region.label)));
   const incompleteCombat = detectPanelRegions(panelImage({ blueCount: 9 }));
   assert.ok(incompleteCombat.every(region => region.label !== 'ATTACK'));
 });
 
-test('una imagen sin la estructura de las ventanas utiliza la lectura general', () => {
+test('images without window structure use general reading', () => {
   assert.deepEqual(detectPanelRegions({ data: new Uint8ClampedArray(200 * 200 * 4).fill(255), width: 200, height: 200 }), []);
 });
 
-test('localiza el saldo por su etiqueta cuando no se detecta moneda o marco', () => {
+test('locates balance by its label when coin or frame detection fails', () => {
   const blocks = [{ paragraphs: [{ lines: [{ words: [
     { text: 'MESOS', bbox: { x0: 300, x1: 350, y0: 100, y1: 115 } },
     { text: '99,958', bbox: { x0: 200, x1: 260, y0: 100, y1: 115 } }
@@ -131,7 +131,7 @@ test('localiza el saldo por su etiqueta cuando no se detecta moneda o marco', ()
   assert.deepEqual(mesosLabelRegions([], 1000, 800), []);
 });
 
-test('localiza una casilla de mesos estrecha en una captura 4K sin moneda visible', () => {
+test('locates a narrow mesos cell in a 4K capture without a visible coin', () => {
   const width = 3840, height = 2160;
   const data = new Uint8ClampedArray(width * height * 4);
   const paint = (x0, x1, y0, y1, rgba) => {
@@ -146,7 +146,7 @@ test('localiza una casilla de mesos estrecha en una captura 4K sin moneda visibl
   assert.ok(regions.some(region => region.x0 < 1550 && region.x1 > 1575 && region.labelBox.x0 >= 1590));
 });
 
-test('separa una fracción por la barra diagonal y evita deducirla de una cadena de dígitos', () => {
+test('splits fractions at the slash and avoids inferring them from digit strings', () => {
   const width = 120, height = 40;
   const data = new Uint8ClampedArray(width * height * 4).fill(255);
   const dark = (x, y) => data.set([20, 20, 20, 255], (y * width + x) * 4);

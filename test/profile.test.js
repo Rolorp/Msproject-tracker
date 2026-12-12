@@ -13,7 +13,7 @@ const data = {
   equipment: 'Arma de prueba'
 };
 
-test('conserva valores desconocidos y distingue SP libres de distintos avances', () => {
+test('preserves unknown values and distinguishes unspent SP by advancement', () => {
   const [profile] = saveProfile([], data, 'profile-1', 1000);
   assert.equal(profile.attributeTotals.dex, null);
   assert.equal(profile.attributeTotals.int, 0);
@@ -24,7 +24,7 @@ test('conserva valores desconocidos y distingue SP libres de distintos avances',
   assert.equal(profile.rulesStatus, 'pending');
 });
 
-test('rechaza valores incompletos, negativos, fraccionarios y duplicados', () => {
+test('rejects incomplete, negative, fractional, and duplicate values', () => {
   assert.throws(() => saveProfile([], { ...data, name: '' }, 'x', 1000));
   assert.throws(() => saveProfile([], { ...data, job: '' }, 'x', 1000));
   assert.throws(() => saveProfile([], { ...data, strTotal: -1 }, 'x', 1000));
@@ -34,7 +34,7 @@ test('rechaza valores incompletos, negativos, fraccionarios y duplicados', () =>
   assert.throws(() => saveProfile([], { ...data, skills: [{ name: 'Skill', rank: '' }] }, 'x', 1000));
 });
 
-test('editar conserva identidad y fecha de creación, y detecta escrituras desactualizadas', () => {
+test('editing preserves identity and creation time and detects stale writes', () => {
   const original = saveProfile([], data, 'profile-1', 1000);
   const updated = saveProfile(original, { ...data, level: 33 }, 'profile-1', 2000, 1);
   assert.equal(updated.length, 1);
@@ -47,7 +47,7 @@ test('editar conserva identidad y fecha de creación, y detecta escrituras desac
   assert.throws(() => saveProfile(updated, data, 'profile-1', 3000, 1));
 });
 
-test('editar conserva las bases antiguas sin mostrarlas ni sustituir los totales', () => {
+test('editing preserves legacy base values while displaying totals', () => {
   const [original] = saveProfile([], data, 'profile-1', 1000);
   original.attributes = { str: 4, dex: 4, int: 204, luk: 33 };
   const [updated] = saveProfile([original], { ...data, intTotal: 222, lukTotal: 40 }, 'profile-1', 2000, 1);
@@ -56,7 +56,7 @@ test('editar conserva las bases antiguas sin mostrarlas ni sustituir los totales
   assert.deepEqual(updated.attributes, original.attributes);
 });
 
-test('la sesión conserva una copia independiente del perfil al editarlo o mutarlo', () => {
+test('sessions retain independent profile snapshots after edits or mutations', () => {
   const profiles = saveProfile([], data, 'profile-1', 1000);
   const session = createSession({ character: 'Mapler', level: 32, exp: 100, mesos: 1000 }, 1000, 'session-1', profiles[0]);
   const updated = saveProfile(profiles, { ...data, level: 33 }, 'profile-1', 2000, 1);
@@ -71,13 +71,13 @@ test('la sesión conserva una copia independiente del perfil al editarlo o mutar
   assert.equal(result.expPerHour, 200);
 });
 
-test('exige que el nombre y nivel de la sesión coincidan con el perfil seleccionado', () => {
+test('requires session name and level to match the selected profile', () => {
   const [profile] = saveProfile([], data, 'profile-1', 1000);
   assert.throws(() => createSession({ character: 'Otro', level: 32, exp: 0, mesos: 0 }, 1000, 'x', profile));
   assert.throws(() => createSession({ character: 'Mapler', level: 33, exp: 0, mesos: 0 }, 1000, 'x', profile));
 });
 
-test('recupera registros v0.1, incluidas sesiones abiertas, sin asignarles un perfil', () => {
+test('recovers v0.1 records including open sessions without assigning a profile', () => {
   const session = createSession({ character: 'Antiguo', level: 20, exp: 100, mesos: 1000 }, 1000, 'old-session');
   delete session.profileId;
   delete session.characterSnapshot;
@@ -93,7 +93,7 @@ test('recupera registros v0.1, incluidas sesiones abiertas, sin asignarles un pe
   assert.equal(roundTrip.profiles[0].name, 'Mapler');
 });
 
-test('mantiene el registro manual y rechaza formatos de perfiles incompatibles', () => {
+test('preserves manual records and rejects incompatible profile formats', () => {
   const session = createSession({ character: '', level: 1, exp: 0, mesos: 0 }, 1000, 'manual');
   assert.equal(session.profileId, null);
   assert.equal(session.characterSnapshot, null);

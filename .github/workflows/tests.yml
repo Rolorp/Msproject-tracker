@@ -1,4 +1,4 @@
-name: Pruebas del tracker
+name: Tracker tests
 on:
   pull_request:
     branches: [main]
@@ -8,8 +8,8 @@ permissions:
   contents: read
 
 jobs:
-  pruebas:
-    name: Comprobar el tracker
+  tests:
+    name: Check tracker
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
