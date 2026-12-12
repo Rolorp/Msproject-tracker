@@ -36,7 +36,7 @@ function desktopEdge({ data, width }, bottom, scale, right) {
 
 export function pickupRegions(frame, marked, previous) {
   if (marked) return [marked];
-  const hud = hudGaugeRegions(frame, .87, true) ?? hudGaugeRegions(frame, .73, true);
+  const hud = hudGaugeRegions(frame) ?? hudGaugeRegions(frame, .73);
   if (hud?.fillPercent == null && previous?.length) return previous;
   const gap = hud && (hud.exp.x1 - hud.exp.x0) / 1.14;
   const hudScale = gap > 30 ? gap / 108 : Math.min(frame.width / 1280, frame.height / 720);
