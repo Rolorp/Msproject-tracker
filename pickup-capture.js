@@ -197,7 +197,7 @@ export function setupPickupCapture(onCount) {
     if (!lines.length && !layout.classic) return;
     const old = layout.rows ?? [];
     const floor = Math.max(layout.floor ?? 0, ...lines.map(line => line.y));
-    const rows = followPickupNotices(old, lines, now, firstFrame);
+    const { rows, shift } = followPickupNotices(old, lines, now, firstFrame);
     layout.rows = rows;
     layout.floor = floor;
     if (!layout.classic && now >= (layout.retryAt ?? 0) && lines.some(line => line.score >= 55)) {
@@ -206,20 +206,10 @@ export function setupPickupCapture(onCount) {
       run.queue = run.queue.filter(job => job.layout !== layout || job.line);
     }
     if (!layout.classic) return;
-    let shift = 0, bottomAdvanced = false;
-    for (const row of rows) {
-      const prior = old.find(entry => entry.event === row.event && !entry.missing);
-      if (!prior || row.seen !== now) continue;
-      const distance = prior.line.y - row.line.y;
-      shift = Math.max(shift, distance);
-      if (Math.abs(prior.line.y - floor) <= 2 && Math.abs(distance - 14) <= 2) {
-        bottomAdvanced = true;
-      }
-    }
     const newest = lines.find(line => line.y >= floor - 2);
     // A changed background can make the same digits look new. The amount
     // may repeat on the lowest row only after a scroll or a visible gap.
-    if (!layout.bottom || bottomAdvanced || newest && layout.blankSince && now - layout.blankSince > 450) {
+    if (!layout.bottom || shift > 0 || newest && layout.blankSince && now - layout.blankSince > 450) {
       layout.bottom = {};
     }
     layout.blankSince = newest ? null : layout.blankSince ?? now;

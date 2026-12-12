@@ -3,8 +3,8 @@ import { hudGaugeRegions } from './ocr-panels.js?v=0.9.8';
 export const PICKUP_WIDTH = 240;
 export const PICKUP_HEIGHT = 92;
 export const PICKUP_SEARCH_HEIGHT = 304;
-const ROWS = 6;
-const PITCH = 14;
+export const ROWS = 6;
+export const PITCH = 14;
 const FIRST_CENTER = 10;
 const ROW_HEIGHT = 12;
 

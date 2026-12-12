@@ -17,6 +17,7 @@ const FRAME_RETRY_DELAY = 600;
 const OCR_IDLE_LIMIT = 20000;
 const OCR_FRAME_LIMIT = 40000;
 const FORMAT = new Intl.NumberFormat('es', { maximumFractionDigits: 2 });
+const RATE_FORMAT = new Intl.NumberFormat('es', { maximumFractionDigits: 0 });
 const TIME = new Intl.DateTimeFormat('es', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
 function retainIdentity(previous, reading) {
@@ -166,7 +167,8 @@ export function setupScreenCapture(getSession, applyValues) {
     if (tracking) {
       const exp = live.exp;
       const mesos = live.mesos;
-      const warmingUp = activeMilliseconds(session, Date.now()) < MIN_EXP_RATE_TIME;
+      const activeMs = activeMilliseconds(session, Date.now());
+      const warmingUp = activeMs < MIN_EXP_RATE_TIME;
       // Use the same rounded rate for the display and the next-level estimate.
       const rate = warmingUp || exp?.rate == null ? null : Number(exp.rate.toFixed(2));
       $('screen-exp').textContent = exp ? [
@@ -186,9 +188,9 @@ export function setupScreenCapture(getSession, applyValues) {
       $('screen-mesos').textContent = FORMAT.format(mesos?.value ?? session.initialMesos);
       $('screen-mesos-time').textContent = mesos ? stamp(mesos) : 'Saldo inicial';
       const earnings = pickups.earnings(session.id);
-      const hours = activeMilliseconds(session, Date.now()) / 3_600_000;
+      const hours = activeMs / 3_600_000;
       const gained = earnings?.value ?? 0;
-      const rateText = !warmingUp && hours > 0 ? ` · ${FORMAT.format(Math.round(gained / hours))} mesos/h` : '';
+      const rateText = warmingUp ? '' : ` · ${RATE_FORMAT.format(gained / hours)} mesos/h`;
       $('screen-pickups').textContent = `${FORMAT.format(gained)}${rateText}`;
       const source = earnings?.verified ? 'Confirmado por inventario' : 'Estimado por avisos';
       const detail = session.status === 'paused' ? 'En pausa' : !connection ? 'Captura detenida'
