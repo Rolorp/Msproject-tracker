@@ -119,12 +119,17 @@ Run `npm test` to check the timer, EXP and mesos calculations, profiles, storage
 1. Session tracker and CSV export, implemented in v0.1.
 2. Manual profiles and a character snapshot when starting each session, implemented in v0.2.
 3. SP planner from scratch or from an existing character. Start with one branch using patch-verified data, preserve invested SP, and produce legal routes. Expand to other verified classes progressively.
-4. Classic World EXP table with documented source, patch, and revision, implemented in v0.8.6. History editing, map comparisons, and restoring exported backups remain pending.
+4. Classic World EXP table with documented source, patch, and revision, implemented in v0.8.6. History editing and restoring exported backups remain pending.
 5. Build comparison based on selected goals, including alternatives, skill interactions, and reproducible calculations. Simulate specific enemies once models are verified. Link comparisons to observed sessions.
 6. Track sources and patch changes to review affected profiles, catalogs, and results. Identify community catalogs and measurements by provenance and verification status.
 7. Image reading and numeric review, implemented in v0.3. Calibration against real screenshots and cross-device synchronization remain pending.
-8. Frontend redesign, deferred to a later stage by user decision.
-9. Live session overlay, planned as a floating browser window showing EXP per hour, mesos per hour, and estimated time to the next level. It would reuse the tracker's existing calculations from user-authorized screen capture and local OCR. Initial testing would cover windowed and borderless modes. Nexon's policy on this specific use in Classic World remains unconfirmed.
+8. Frontend redesign, deferred to a later stage by user decision. Use large primary metrics, consistent typography, and expandable history rows with charts and capture details.
+9. Compact live session overlay in a floating browser window. Show EXP per hour, a single mesos-per-hour rate, estimated time to the next level, a thin progress bar, and a short capture status. Use the existing one-minute active-time threshold for rates and projections. Indicate whether the mesos figure is estimated from pickup notices or confirmed by inventory, and show when it was last read. Reuse tracker data from user-authorized screen capture and local OCR. Start testing in windowed and borderless modes. Nexon's policy on this use in Classic World remains unconfirmed. A streaming card is a later addition.
+10. Session chart and history by map. Record each map visit and show EXP gained per minute, an average reference line, and markers for pauses and map changes. Compare visits using the same active-time rules and exclude transition intervals from map rates.
+11. Capture diagnostics preview. Add a thumbnail of the shared window and show the exact EXP or inventory balance crop when a read fails. Show the latest confirmed reading time so stale values are easy to spot.
+12. Quickslot potion costs. Start with manual potion assignment and editable unit prices. Then track quantities used and restocked and show estimated consumable costs in session details.
+
+Monster and spawn details and a market index are deferred. [maplestory.watch](https://maplestory.watch/) · [Maple Track](https://github.com/dwlim/maple-exp-tracker)
 
 Equipped item reading, base equipment stats, weapon suggestions, and scroll simulation are deferred. Basic capture uses CHARACTER STAT and inventory values.
 
