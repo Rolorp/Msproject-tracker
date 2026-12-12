@@ -124,6 +124,7 @@ Run `npm test` to check the timer, EXP and mesos calculations, profiles, storage
 6. Track sources and patch changes to review affected profiles, catalogs, and results. Identify community catalogs and measurements by provenance and verification status.
 7. Image reading and numeric review, implemented in v0.3. Calibration against real screenshots and cross-device synchronization remain pending.
 8. Frontend redesign, deferred to a later stage by user decision.
+9. Live session overlay, planned as a floating browser window showing EXP per hour, mesos per hour, and estimated time to the next level. It would reuse the tracker's existing calculations from user-authorized screen capture and local OCR. Initial testing would cover windowed and borderless modes. Nexon's policy on this specific use in Classic World remains unconfirmed.
 
 Equipped item reading, base equipment stats, weapon suggestions, and scroll simulation are deferred. Basic capture uses CHARACTER STAT and inventory values.
 
