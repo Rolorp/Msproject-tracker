@@ -132,7 +132,7 @@ test('a fading row cannot displace two stationary notices and count the middle o
   assert.equal(next.rows[2].event, rows[1].event);
 });
 
-test('distingue +45 de +47 en el borde y rechaza el texto incompleto', () => {
+test('distinguishes +45 from +47 at the edge and rejects incomplete text', () => {
   const four = ['...#.','..##.','..##.','.#.#.','.#.#.','#..#.','#####','...#.','...#.'];
   const five = ['.####','.#...','#....','####.','....#','....#','....#','#...#','.###.'];
   const seven = ['#####','...#.','...#.','..#..','..#..','..#..','.#...','.#...','.#...'];
@@ -156,7 +156,7 @@ test('distingue +45 de +47 en el borde y rechaza el texto incompleto', () => {
   }
 });
 
-test('un objeto puede empujar la nueva recogida antes de que se lea su importe', () => {
+test('an item can shift a new pickup before its amount is read', () => {
   const row = (y, amount, signature = [1, 0]) => ({ x: 163, y, score: 90, amount, signature });
   const first = followPickupNotices([], [row(116, 45)], 100, false);
   const fading = followPickupNotices(first.rows, [], 200, false);

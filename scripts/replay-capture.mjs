@@ -79,7 +79,7 @@ async function replayLocalVideo() {
   try {
     await new Promise((resolve, reject) => {
       video.onended = resolve;
-      video.onerror = () => reject(new Error('No se pudo reproducir la grabación.'));
+      video.onerror = () => reject(new Error('Could not play the recording.'));
     });
     capture.sync({ ...session, status: 'paused' }, video, regions);
     return { amounts, summary: await capture.finish(session.id) };
@@ -235,7 +235,7 @@ try {
   let id = 0;
   const requests = new Map();
   socket.addEventListener('close', () => {
-    for (const { reject } of requests.values()) reject(new Error('Chromium cerró la conexión de prueba.'));
+    for (const { reject } of requests.values()) reject(new Error('Chromium closed the test connection.'));
     requests.clear();
   });
   socket.addEventListener('message', event => {
@@ -247,7 +247,7 @@ try {
     else request.resolve(response.result);
   });
   async function evaluate(expression) {
-    if (socket.readyState !== WebSocket.OPEN) throw new Error('Chromium cerró la conexión de prueba.');
+    if (socket.readyState !== WebSocket.OPEN) throw new Error('Chromium closed the test connection.');
     const requestId = ++id;
     const response = await new Promise((resolve, reject) => {
       requests.set(requestId, { resolve, reject });
@@ -270,7 +270,7 @@ try {
     const result = await evaluate(`(${replayLocalVideo})()`);
     console.log(JSON.stringify(result));
     const expected = cliValue('--amounts');
-    if (expected) assert.deepEqual(result.amounts, expected.split(',').map(Number), 'secuencia de recogidas');
+    if (expected) assert.deepEqual(result.amounts, expected.split(',').map(Number), 'pickup sequence');
   } else await runSyntheticReplay(evaluate);
 } finally {
   socket?.close();
@@ -303,7 +303,7 @@ async function runSyntheticReplay(evaluate) {
     if (requestedWidths.length && !requestedWidths.includes(String(width))) continue;
     for (const windowed of [false, true]) {
       const mode = { width, height, windowed, longMap: width === 2560, clippedMap: width === 2560 && windowed };
-      const label = `${width}×${height} ${windowed ? 'ventana desplazada' : 'pantalla completa'}`;
+      const label = `${width}×${height} ${windowed ? 'shifted window' : 'fullscreen'}`;
       const slow = windowed || process.argv.includes('--slow');
       await evaluate('document.getElementById("start-form").reset()');
       await draw({ ...mode, walletX: windowed ? 977 : 532, amount: '267,790' });
@@ -317,20 +317,20 @@ async function runSyntheticReplay(evaluate) {
           job: 'Magician', specialization: 'Wizard (Fire/Poison)',
           map: mode.clippedMap ? 'Shallow Passage · Forgotten Entrance III' : mode.longMap ? 'Victoria Road · The Field Up North of Ellinia' : 'Victoria Road · Kerning City', mapConfirmed: true }, label);
         if (width === 2560) {
-          await waitFor(() => evaluate('!document.getElementById("screen-read").disabled'), `${label} listo para mover el inventario`);
+          await waitFor(() => evaluate('!document.getElementById("screen-read").disabled'), `${label} ready to move inventory`);
           await draw({ ...mode, walletX: 183, amount: '174,370' });
           await delay(300);
           await click('screen-read');
           const moved = await waitFor(async () => {
             const state = await read();
             return state.mesos !== values.mesos && state.mesos;
-          }, `${label} con el inventario movido`);
+          }, `${label} with inventory moved`);
           assert.equal(moved, '174370', label);
-          await waitFor(() => evaluate('!document.getElementById("screen-read").disabled'), `${label} con la segunda lectura completa`);
+          await waitFor(() => evaluate('!document.getElementById("screen-read").disabled'), `${label} with the second read complete`);
           // A stray OCR suffix at start used to block both final fields.
           if (windowed) await evaluate('document.getElementById("start-form").elements.character.value += "a"');
           await evaluate('document.getElementById("start-form").requestSubmit()');
-          await waitFor(() => evaluate('document.getElementById("status").textContent === "En curso"'), 'inicio de sesión');
+          await waitFor(() => evaluate('document.getElementById("status").textContent === "En curso"'), 'session start');
           await draw({ ...mode, notices: [] });
           await delay(500);
           if (slow) await evaluate('window.setReplayFrameInterval(0)');
@@ -345,22 +345,22 @@ async function runSyntheticReplay(evaluate) {
             else await delay(240);
           }
           await waitFor(() => evaluate('document.getElementById("screen-pickups").textContent === "8"'),
-            `${label} con dos avisos de +4`);
+            `${label} with two +4 notices`);
           await delay(800);
-          assert.equal(await evaluate('document.getElementById("screen-pickups").textContent'), '8', `${label} sin duplicar los avisos visibles`);
+          assert.equal(await evaluate('document.getElementById("screen-pickups").textContent'), '8', `${label} without duplicating visible notices`);
           if (slow) await evaluate('window.setReplayFrameInterval(65)');
           await evaluate('window.suspendPresentation = false');
-          await waitFor(() => evaluate('!document.getElementById("screen-read").disabled'), 'lectura disponible');
+          await waitFor(() => evaluate('!document.getElementById("screen-read").disabled'), 'reader available');
           await click('screen-read');
-          await waitFor(() => evaluate('!document.getElementById("screen-read").disabled'), 'lectura con el nivel tapado');
+          await waitFor(() => evaluate('!document.getElementById("screen-read").disabled'), 'read with the level covered');
           assert.match(await evaluate('document.getElementById("screen-exp").textContent'), /Nv\. 46 · 85\.?921/);
           if (mode.clippedMap) assert.equal((await read()).map, 'Shallow Passage · Forgotten Entrance III');
           await draw({ ...mode, walletX: 650, amount: '175,529', expGain: true });
           await delay(250);
           await click('screen-read');
           const net = 'document.getElementById("screen-pickups").textContent';
-          await waitFor(() => evaluate(`${net}.replaceAll('.', '').startsWith('1159')`), 'saldo de inventario reconcilia el neto');
-          await waitFor(() => evaluate('!document.getElementById("screen-read").disabled'), 'fin de lectura del inventario');
+          await waitFor(() => evaluate(`${net}.replaceAll('.', '').startsWith('1159')`), 'inventory balance reconciles net mesos');
+          await waitFor(() => evaluate('!document.getElementById("screen-read").disabled'), 'inventory read complete');
           await draw({ ...mode, expGain: true, notices: [] });
           await delay(300);
           await click('screen-read');
@@ -368,12 +368,12 @@ async function runSyntheticReplay(evaluate) {
           await draw({ ...mode, expGain: true, notices: ['You received EXP (+2)'] });
           await delay(300);
           await draw({ ...mode, expGain: true, notices: ['You received EXP (+2)', 'You have gained mesos (+4)'] });
-          await waitFor(() => evaluate(`${net}.replaceAll('.', '').startsWith('1163')`), 'continúa el neto tras cerrar el inventario');
+          await waitFor(() => evaluate(`${net}.replaceAll('.', '').startsWith('1163')`), 'net mesos continue after closing inventory');
           if (windowed) {
             await draw({ ...mode, walletX: 650, amount: '175,533', expGain: true });
             await waitFor(() => evaluate('document.getElementById("screen-mesos").textContent.replaceAll(".", "") === "175533"'),
-              'reapertura del inventario sin pulsar Leer ahora', 5000);
-            await waitFor(() => evaluate('!document.getElementById("screen-read").disabled'), 'fin de lectura automática del saldo');
+              'inventory reopening without clicking Read now', 5000);
+            await waitFor(() => evaluate('!document.getElementById("screen-read").disabled'), 'automatic balance read complete');
           }
           await draw({ ...mode, expGain: true });
           await delay(240);
@@ -384,22 +384,22 @@ async function runSyntheticReplay(evaluate) {
               window.originalNow = Date.now;
               Date.now = () => current.resumedAt + 120000;
             })()`);
-            await waitFor(() => evaluate(`${net}.replaceAll('.', '') === '1163 · 34890 mesos/h'`), 'tasa a los dos minutos activos');
+            await waitFor(() => evaluate(`${net}.replaceAll('.', '') === '1163 · 34890 mesos/h'`), 'rate at two active minutes');
             assert.equal(await evaluate('document.getElementById("screen-live").textContent.split("mesos/h").length - 1'), 1);
           }
           await click('stop');
           const finish = 'document.getElementById("finish-form")';
-          await waitFor(() => evaluate(`!${finish}.hidden && ${finish}.elements.mesos.value === ''`), 'saldo final pendiente');
+          await waitFor(() => evaluate(`!${finish}.hidden && ${finish}.elements.mesos.value === ''`), 'final balance pending');
           const balance = windowed ? '175,533' : '0';
           await draw({ ...mode, walletX: 977, amount: balance, expGain: true });
           await waitFor(() => evaluate(`${finish}.elements.mesos.value === '${balance.replace(',', '')}' && ${finish}.elements.exp.value === '85921'`),
-            'saldo final leído al abrir el inventario');
+            'final balance read after opening inventory');
           assert.equal(await evaluate('document.getElementById("finish-name-hint").hidden'), !windowed);
           const history = 'JSON.parse(localStorage.getItem("msproject-tracker.v1")).history';
           const historyLength = await evaluate(`${history}.length`);
           await evaluate(`${finish}.requestSubmit()`);
-          const saved = await waitFor(() => evaluate(`${history}.length === ${historyLength + 1} && ${history}[0]`), 'resultado guardado');
-          assert.equal(saved.netMesos, windowed ? 1163 : -174370, 'saldo neto al guardar');
+          const saved = await waitFor(() => evaluate(`${history}.length === ${historyLength + 1} && ${history}[0]`), 'saved result');
+          assert.equal(saved.netMesos, windowed ? 1163 : -174370, 'net balance when saving');
           if (windowed) {
             assert.equal(saved.character, 'MaplePilot7a');
             assert.equal(saved.mesosPerHour, 34890);
@@ -407,9 +407,9 @@ async function runSyntheticReplay(evaluate) {
           }
           assert.equal(saved.pickupSummary.mesos, 12);
           assert.equal(saved.pickupSummary.notices, 3);
-          if (slow) assert.equal(saved.pickupSummary.partial, true, 'los huecos de vídeo quedan registrados');
+          if (slow) assert.equal(saved.pickupSummary.partial, true, 'video gaps are recorded');
         }
-        console.log(`${label} · EXP, nombre, mapa y saldo verificados${width === 2560 ? ' · avisos +4, conciliación con el inventario y EXP 85.921 con nivel tapado' : ''}${width === 2560 && slow ? ' · fotogramas separados por al menos 1,15 s' : ''}`);
+        console.log(`${label} · EXP, name, map, and balance verified${width === 2560 ? ' · +4 notices, inventory reconciliation, and 85,921 EXP with level covered' : ''}${width === 2560 && slow ? ' · frames at least 1.15 s apart' : ''}`);
       } catch (error) {
         const status = await evaluate(`['screen-review', 'screen-pickups', 'screen-pickups-status']
           .map(id => document.getElementById(id).textContent)`);

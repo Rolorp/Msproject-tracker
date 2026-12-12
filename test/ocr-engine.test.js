@@ -19,7 +19,7 @@ async function recognizeFixture(filename) {
   }
 }
 
-test('lee una imagen sintética real con el motor OCR y extrae sus valores', async () => {
+test('reads a synthetic image with the real OCR engine and extracts its values', async () => {
     const { values, warnings } = await recognizeFixture('ocr-values.png');
     assert.equal(values.level, 32);
     assert.equal(values.exp, 12345);
@@ -31,7 +31,7 @@ test('lee una imagen sintética real con el motor OCR y extrae sus valores', asy
     assert.equal(values.str, undefined);
 });
 
-test('lee una captura sintética general de ficha e inventario', async () => {
+test('reads a synthetic full screenshot of stats and inventory', async () => {
   const { values } = await recognizeFixture('ocr-panels.png');
   assert.deepEqual(values, {
     name: 'TestMage', job: 'Magician', specialization: 'Wizard (Fire/Poison)', level: 45,
@@ -44,7 +44,7 @@ test('lee una captura sintética general de ficha e inventario', async () => {
   });
 });
 
-test('lee una imagen con la ficha a la izquierda y el inventario a la derecha', async () => {
+test('reads an image with stats on the left and inventory on the right', async () => {
   const { values } = await recognizeFixture('ocr-panels-inventory-right.png');
   assert.equal(values.name, 'TestMage');
   assert.equal(values.job, 'Magician');

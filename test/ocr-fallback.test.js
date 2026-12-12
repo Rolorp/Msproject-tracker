@@ -23,7 +23,7 @@ class PixelCanvas {
   }
 }
 
-test('lee la EXP de la barra aunque HP y MP queden tapados', async () => {
+test('reads HUD EXP when HP and MP are occluded', async () => {
   const width = 1000, height = 800;
   const source = { width, height, data: new Uint8ClampedArray(width * height * 4).fill(255) };
   const previous = globalThis.document;
@@ -52,7 +52,7 @@ test('lee la EXP de la barra aunque HP y MP queden tapados', async () => {
   }
 });
 
-test('la lectura de ventana mantiene la EXP pendiente cuando solo se ve la ficha', async () => {
+test('window reading keeps EXP pending when only character stats are visible', async () => {
   const source = panelImage();
   const previous = globalThis.document;
   globalThis.document = { createElement: () => new PixelCanvas() };
@@ -77,7 +77,7 @@ test('la lectura de ventana mantiene la EXP pendiente cuando solo se ve la ficha
   }
 });
 
-test('lee el personaje desde HP y MP impresos aunque no encuentre las barras de color', async () => {
+test('reads character details from printed HP and MP without colored bars', async () => {
   const width = 1000, height = 800;
   const source = { width, height, data: new Uint8ClampedArray(width * height * 4).fill(255) };
   const previous = globalThis.document;
@@ -108,7 +108,7 @@ test('lee el personaje desde HP y MP impresos aunque no encuentre las barras de 
   }
 });
 
-test('aísla el nombre debajo del job cuando el OCR separa los caracteres', async () => {
+test('isolates the name below the job when OCR splits its characters', async () => {
   const width = 1280, height = 720;
   const data = new Uint8ClampedArray(width * height * 4);
   const paint = (left, right, color) => {
@@ -157,7 +157,7 @@ test('aísla el nombre debajo del job cuando el OCR separa los caracteres', asyn
   }
 });
 
-test('elimina el fragmento del icono del minimapa y conserva el nombre y el área', async () => {
+test('removes minimap icon fragments and preserves the name and area', async () => {
   const width = 800, height = 500;
   const data = new Uint8ClampedArray(width * height * 4);
   for (let y = 7; y < 60; y += 1) {
@@ -209,7 +209,7 @@ test('elimina el fragmento del icono del minimapa y conserva el nombre y el áre
   }
 });
 
-test('el catálogo elimina el prefijo del icono cuando coinciden calle y mapa', () => {
+test('catalog removes icon prefixes when street and map match', () => {
   const labels = indexMapLabels([
     { street_name: 'Victoria Road', name: 'Kerning City' },
     { street_name: 'Kerning City Subway', name: 'Line 1 <Area 1>' },
@@ -250,7 +250,7 @@ test('el catálogo elimina el prefijo del icono cuando coinciden calle y mapa', 
   assert.equal(canonicalMapLabel(['K Victoria Road', 'The Held Un No'], sharedPrefix), undefined);
 });
 
-test('lee 267,790 con espacio en el OCR y vuelve a localizar la casilla si se mueve', async () => {
+test('reads 267,790 with OCR whitespace and relocates moved balance cells', async () => {
   const previous = globalThis.document;
   globalThis.document = { createElement: () => new PixelCanvas() };
   let amount = '267, 790';
@@ -286,7 +286,7 @@ test('lee 267,790 con espacio en el OCR y vuelve a localizar la casilla si se mu
   }
 });
 
-test('entrega los mesos y el personaje mientras sigue leyendo el minimapa', async () => {
+test('publishes mesos and character details while reading the minimap', async () => {
   const source = panelImage();
   const paint = (x0, y0, width, height, rgba) => {
     for (let y = y0; y < y0 + height; y += 1) {
@@ -329,7 +329,7 @@ test('entrega los mesos y el personaje mientras sigue leyendo el minimapa', asyn
   try {
     const zones = { mesos: { x0: 75, x1: 265, y0: 400, y1: 422 } };
     reading = recognizeSessionFrame(worker, source, () => false, true, false, zones, current => { partial = current; });
-    await Promise.race([mapStarted, reading.then(() => { throw new Error('No se leyó el minimapa'); })]);
+    await Promise.race([mapStarted, reading.then(() => { throw new Error('Minimap was not read'); })]);
     assert.equal(partial.exp, 85921);
     assert.equal(partial.name, 'NinaMaple');
     assert.equal(partial.job, 'Magician');
@@ -347,7 +347,7 @@ test('entrega los mesos y el personaje mientras sigue leyendo el minimapa', asyn
   assert.equal((await reading).map, 'Kerning City Subway · Line 1 <Area 2>');
 });
 
-test('continúa buscando la cifra de EXP cuando la zona marcada solo devuelve un porcentaje', async () => {
+test('keeps searching for absolute EXP when the marked region yields only a percentage', async () => {
   const width = 1280, height = 720;
   const source = { width, height, data: new Uint8ClampedArray(width * height * 4).fill(255) };
   const previous = globalThis.document;
@@ -393,7 +393,7 @@ test('continúa buscando la cifra de EXP cuando la zona marcada solo devuelve un
   }
 });
 
-test('usa los corchetes verdes del HUD para leer el importe aunque falle la línea completa', async () => {
+test('uses green HUD brackets to read the amount when full-line OCR fails', async () => {
   const width = 1280, height = 720;
   const source = { width, height, data: new Uint8ClampedArray(width * height * 4).fill(255) };
   const paint = (x0, x1, y0, y1, color) => {
@@ -430,7 +430,7 @@ test('usa los corchetes verdes del HUD para leer el importe aunque falle la lín
   }
 });
 
-test('vuelve a leer la EXP de 1440p si el importe no coincide con el nivel y el porcentaje', async () => {
+test('retries 1440p EXP when the amount conflicts with level and percentage', async () => {
   const width = 2560, height = 1440;
   const source = { width, height, data: new Uint8ClampedArray(width * height * 4).fill(255) };
   const paint = (x, y, w, h, color) => {
@@ -472,7 +472,7 @@ test('vuelve a leer la EXP de 1440p si el importe no coincide con el nivel y el 
   }
 });
 
-test('recupera todos los campos generales aunque haya ventanas detectadas y fallen los recortes', async () => {
+test('recovers all general fields when panels are detected but crops fail', async () => {
   const image = panelImage();
   image.naturalWidth = image.width;
   image.naturalHeight = image.height;
@@ -503,13 +503,13 @@ test('recupera todos los campos generales aunque haya ventanas detectadas y fall
   }
 });
 
-test('la lectura general completa los huecos y conserva los valores ya leídos por ventana', () => {
+test('general reading fills gaps and preserves values already read from windows', () => {
   const primary = { values: { currentHp: 589, intTotal: 222 }, warnings: [] };
   const general = { values: { currentHp: 5891054, name: 'Mapler', mesos: 99958, intTotal: 204 }, warnings: [] };
   assert.deepEqual(mergeReadings(primary, general).values, { currentHp: 589, intTotal: 222, name: 'Mapler', mesos: 99958 });
 });
 
-test('recupera un saldo del inventario cuando la lectura de la casilla completa falla', async () => {
+test('recovers inventory balance when reading the entire cell fails', async () => {
   const image = panelImage();
   image.naturalWidth = image.width;
   image.naturalHeight = image.height;

@@ -40,11 +40,11 @@ const expected = {
   critRate: 10, critDamage: 126, speed: 100, jump: 100, mesos: 99958
 };
 
-test('interpreta la ficha y el inventario sin confundir rango, defensa, porcentajes o cantidades de objetos', () => {
+test('parses stats and inventory while distinguishing ranges, defense, percentages, and item quantities', () => {
   assert.deepEqual(extractValues(transcript).values, expected);
 });
 
-test('guarda todos los campos observados y conserva únicamente los totales de AP', () => {
+test('stores all observed fields and retains only AP totals', () => {
   const [profile] = saveProfile([], { ...extractValues(transcript).values, region: 'Global' }, 'profile', 1000);
   assert.equal(profile.name, 'TestMage');
   assert.equal(profile.attributes.int, null);
@@ -62,20 +62,20 @@ test('guarda todos los campos observados y conserva únicamente los totales de A
   assert.equal(profile.combat.critDamage, 126);
 });
 
-test('el progreso de una sesión refleja los valores de inicio y conserva el perfil original', () => {
+test('session progress reflects starting values and preserves the original profile', () => {
   const [profile] = saveProfile([], { ...expected, region: 'Global' }, 'profile', 1000);
   const session = createSession({ character: 'TestMage', level: 45, exp: 207000, mesos: 100000 }, 2000, 'session', profile);
   assert.deepEqual(session.characterSnapshot.progress, { exp: 207000, expPercent: null, mesos: 100000 });
   assert.deepEqual(profile.progress, { exp: 206845, expPercent: 44, mesos: 99958 });
 });
 
-test('tolera etiquetas compactas y separadas de sus valores por saltos de línea', () => {
+test('tolerates compact labels and line breaks between labels and values', () => {
   assert.deepEqual(extractValues('LEVEL45\nWEAPONDEF.154\nMAGICDEF.\n198\nCRIT.RATE 10.5%\nFAME -2\nABILITYPOINT 0').values, {
     level: 45, weaponDefense: 154, magicDefense: 198, critRate: 10.5, fame: -2, apAvailable: 0
   });
 });
 
-test('recompone etiquetas y valores que el OCR separó en bloques de columnas', () => {
+test('reconstructs labels and values split by OCR into column blocks', () => {
   const word = (text, x, y) => ({ text, bbox: { x0: x, x1: x + 100, y0: y, y1: y + 20 } });
   const blocks = [
     { paragraphs: [{ lines: [{ words: [word('HP', 50, 30)] }, { words: [word('611/1054', 200, 32)] }] }] },
@@ -85,7 +85,7 @@ test('recompone etiquetas y valores que el OCR separó en bloques de columnas', 
   assert.deepEqual(extractValues('', blocks).values, { currentHp: 611, maxHp: 1054, mesos: 99958 });
 });
 
-test('no concatena el nivel con cantidades del inventario situado a la derecha', () => {
+test('keeps the level separate from inventory quantities to its right', () => {
   const word = (text, x0, x1) => ({ text, bbox: { x0, x1, y0: 100, y1: 120 } });
   const blocks = [{ paragraphs: [{ lines: [{ words: [word('LEVEL', 50, 125), word('45', 285, 315), word('12', 1200, 1225), word('13', 1280, 1305)] }] }] }];
   assert.match(layoutText(blocks), /LEVEL 45 \| 12/);
