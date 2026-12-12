@@ -98,6 +98,16 @@ Clicking **Finalizar** (Finish) freezes the timer. A complete level, EXP, and ba
 
 If EXP is missing at the end, the tracker retries the bar up to twice. Manual corrections take priority. Sessions without a linked profile may show a warning if the reader adds or omits a trailing letter in the name. The starting name is preserved. Check the fields before saving. Detecting another character reports a conflict so you can review the shared window.
 
+## Testing the session overlay
+
+Start a session and click **Abrir overlay** below the timer in a desktop browser with [Document Picture-in-Picture](https://developer.mozilla.org/en-US/docs/Web/API/Document_Picture-in-Picture_API). Move or resize the window as needed. Keep the tracker tab open. Closing the overlay leaves the session running. **Finalizar** closes it. When Picture-in-Picture is unavailable, **Abrir ventana compacta** opens an ordinary window that may sit behind the game.
+
+The overlay shows active time, EXP/h, one net mesos/h rate, level progress and time to the next level. Rates appear after one active minute. The timestamps show the age of the last reading. **Inventario** identifies a confirmed amount. **Estimado** identifies a total updated from pickup notices. The tracker keeps the last confirmed EXP visible when capture becomes stale. Start with windowed or borderless mode. Exclusive fullscreen visibility and Nexon's policy on this use remain unconfirmed.
+
+The main tab owns the session, capture, local OCR and inventory reconciliation. [Live metrics](dist/live-metrics.js) builds a shared display snapshot for the main panel and [overlay](dist/session-overlay.js) on each existing refresh. The floating view only renders that snapshot. It receives no video frames, requests no capture permissions and makes no storage writes. The implementation uses browser windows without accessing game memory, modifying the client or sending gameplay inputs.
+
+For local review, run `npm ci` and `npm start` on this branch. Use `http://localhost:3000` in a separate browser profile for an empty history. Run `node scripts/replay-capture.mjs --slow --overlay` with a Chromium build supporting Document Picture-in-Picture to check the synthetic capture matrix and the 1440p overlay. The replay verifies warm-up, inventory reconciliation, rate and projection parity, and closure on finish. Separately check actual window stacking on each target OS.
+
 ## Calculations
 
 EXP gained is final EXP minus initial EXP, plus the required EXP for each completed level. The local table covers requirements through level 100. The form requests missing requirements, and each saved session retains the amounts it used. EXP losses count toward net progress.

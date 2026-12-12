@@ -186,6 +186,19 @@ p {
   gap:1rem;
 }
 
+#overlay-controls {
+  text-align:center;
+  margin-top:.5rem;
+}
+
+#overlay-toggle {
+  display:inline-flex;
+  align-items:center;
+  gap:.5rem;
+  font-size:.925rem;
+  color:var(--accent);
+}
+
 .context {
   text-align:center;
   font-size:.9rem;
