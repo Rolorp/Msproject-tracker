@@ -1,38 +1,40 @@
-# Cambios y publicaciones del tracker
+# Tracker changes and releases
 
-## Probar un cambio
+Use English for repository documentation, new branch names, commit messages, pull requests, and issues. The application interface currently uses Spanish. Preserve literal interface text in test assertions and documented control labels so they match the app.
 
-1. Parte de `main` actualizado y abre una rama corta para un cambio concreto, por ejemplo `fix/lectura-mesos`.
-2. Abre un pull request hacia `main`. Describe el problema, qué cambiaste y cómo comprobaste el resultado. GitHub Actions instala las dependencias, comprueba la sintaxis, prepara el lector OCR y ejecuta las pruebas.
-3. Para cambios que afecten a la captura, ejecuta también `node scripts/replay-capture.mjs --slow` y reproduce los vídeos de referencia cuando corresponda. En el metro deben contarse seis recogidas por 396 mesos y en el bosque catorce por 1.159. Comprueba el total antes de abrir el inventario y los campos al finalizar. Los vídeos se prueban localmente. [Procedimiento y valores esperados](docs/auditoria-y-plan-captura.md)
-4. Revisa las diferencias y los resultados en el pull request. Integra en `main` tras pasar las comprobaciones.
+## Test a change
 
-## Publicar y guardar una copia
+1. Start from an up-to-date `main` and create a short-lived branch for a specific change, such as `fix/mesos-reading`.
+2. Open a pull request targeting `main`. Describe the problem, your changes, and how you verified the result. GitHub Actions installs dependencies, checks syntax, prepares the OCR reader, and runs tests.
+3. For capture changes, also run `node scripts/replay-capture.mjs --slow` and replay the reference videos when relevant. The subway recording should yield six pickups totaling 396 mesos, and the forest recording fourteen totaling 1,159. Check the total before opening the inventory and the final form fields. Test videos locally. [Procedure and expected values](docs/capture-audit-and-plan.md)
+4. Review the diff and results in the pull request. Merge into `main` after checks pass.
 
-Publica el contenido de `dist/`, incluido `vendor/`, en `gh-pages` para distribuir una versión. Comprueba el despliegue de Pages y los archivos servidos. Etiqueta el commit fuente con una versión y el commit servido con la etiqueta correspondiente bajo `pages/`. Usa etiquetas nuevas para cada publicación, también si solo cambian los datos.
+## Publish and back up a release
 
-La primera referencia estable bajo este flujo es `v0.9.9`, con el catálogo del 9 de diciembre, y su publicación es `pages/v0.9.9`. Para guardar ambas ramas, sus etiquetas y el historial en otra ubicación, ejecuta desde el repositorio actualizado:
+Publish the contents of `dist/`, including `vendor/`, to `gh-pages` to distribute a release. Check the Pages deployment and served files. Tag the source commit with a version and the served commit with the corresponding tag under `pages/`. Use new tags for every release, including data-only updates.
+
+The first stable reference under this workflow is `v0.9.9`, with the December 9 catalog, and its deployment is `pages/v0.9.9`. To back up both branches, their tags, and history elsewhere, run from the updated repository.
 
 ```sh
 git bundle create MSproject-tracker-v0.9.9.bundle main gh-pages --tags
 git bundle verify MSproject-tracker-v0.9.9.bundle
 ```
 
-Para comprobar la recuperación en otro directorio:
+To check recovery in another directory, run the following commands.
 
 ```sh
-git clone --branch main MSproject-tracker-v0.9.9.bundle tracker-restaurado
-git -C tracker-restaurado fsck --full
+git clone --branch main MSproject-tracker-v0.9.9.bundle restored-tracker
+git -C restored-tracker fsck --full
 ```
 
-## Recuperar una publicación
+## Restore a deployment
 
-En una copia limpia de la rama `gh-pages`, selecciona la etiqueta publicada que quieres recuperar. Estos comandos preparan un commit nuevo con el contenido exacto de esa versión:
+In a clean checkout of `gh-pages`, select the published tag to restore. These commands prepare a new commit with that version's exact contents.
 
 ```sh
 git restore --source=pages/v0.9.9 --staged --worktree -- .
 git diff --cached --stat
-git commit -m "Restaurar publicación v0.9.9"
+git commit -m "Restore v0.9.9 deployment"
 ```
 
-Tras revisar el commit, publica con `git push origin gh-pages` y verifica la página. El historial de publicaciones conserva el cambio y su recuperación. Las sesiones y perfiles de cada jugador se guardan en su navegador y requieren su propia copia.
+After reviewing the commit, publish with `git push origin gh-pages` and verify the site. Deployment history retains the change and its recovery. Each player's sessions and profiles are stored in their browser and require a separate backup.
