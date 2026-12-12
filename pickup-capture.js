@@ -1,9 +1,9 @@
-import { createOcrWorker } from './ocr-worker.js?v=0.9.8';
-import { panelPixels } from './ocr-pixels.js?v=0.9.8';
-import { PICKUP_WIDTH, PICKUP_HEIGHT, PICKUP_SEARCH_HEIGHT, parsePickupMesos, pickupRows, pickupArrivals, pickupRowBounds, pickupRowSimilarity, pickupStackCandidates } from './pickup-log.js?v=0.9.8';
-import { isWalletVisible } from './ocr-image.js?v=0.9.8';
-import { createMesosCounter } from './session.js?v=0.9.8';
-import { locatePickupNotices, followPickupNotices } from './pickup-notices.js?v=0.9.8';
+import { createOcrWorker } from './ocr-worker.js?v=0.9.9';
+import { panelPixels } from './ocr-pixels.js?v=0.9.9';
+import { PICKUP_WIDTH, PICKUP_HEIGHT, PICKUP_SEARCH_HEIGHT, parsePickupMesos, pickupRows, pickupArrivals, pickupRowBounds, pickupRowSimilarity, pickupStackCandidates } from './pickup-log.js?v=0.9.9';
+import { isWalletVisible } from './ocr-image.js?v=0.9.9';
+import { createMesosCounter } from './session.js?v=0.9.9';
+import { locatePickupNotices, followPickupNotices } from './pickup-notices.js?v=0.9.9';
 
 const SAMPLE_MS = 75;
 const MAX_QUEUE = 24;
@@ -59,25 +59,37 @@ export function setupPickupCapture(onCount, onWalletOpen) {
     onCount?.();
   }
 
+  function acceptNotice(owner, layout, event, amount) {
+    layout.confirmedFont = true;
+    event.counted = true;
+    if (event.baseline || event.bottom?.amount === amount) return;
+    if (event.bottom) event.bottom.amount = amount;
+    count(owner, amount, event.at);
+  }
+
   async function readAmount(job) {
     const { source, line } = job;
-    const box = { x0: line.x + 52, x1: PICKUP_WIDTH - 3, y0: line.y - 4, y1: line.y + 11 };
+    const box = { x0: line.x + 52, y0: line.y - 4, y1: line.y + 11 };
     await worker.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789,.+()' });
     // Require agreement from two crops. The first is only digits and the
     // closing parenthesis, the second includes the game's opening "(+".
-    const votes = new Set();
-    for (const [left, blackPoint] of [[52, 65], [42, 65], [52, 95], [42, 95]]) {
-      const pixels = panelPixels(source, { ...box, x0: line.x + left }, { invert: true, whiteText: true, blackPoint, height: 64 });
+    const votes = new Map();
+    // Some window borders leave almost no space after the parenthesis.
+    // Retry with the last three columns instead of accepting a truncated number.
+    for (const [left, blackPoint, margin] of [[52, 65, 3], [42, 65, 3], [52, 65, 0], [42, 65, 0], [52, 95, 3], [42, 95, 3]]) {
+      const pixels = panelPixels(source, { ...box, x0: line.x + left, x1: PICKUP_WIDTH - margin },
+        { invert: true, whiteText: true, blackPoint, height: 64 });
       const { data } = await worker.recognize(pixelsToCanvas(pixels));
-      const match = data.text.trim().match(/^(?:\(\+)?(\d+(?:[,.]\d{3})*)\)$/);
+      const match = data.text.trim().match(/^(?:\(\+)?(\d+(?:[,.]\d{3})*)\s*\)$/);
       if (!match) continue;
       const digits = match[1].replace(/[,.]/g, '');
       const expected = digits.length * 7 + (match[1].length - digits.length) * 3 + 5;
-      if (Math.abs(box.x1 - box.x0 - expected) > 3) continue;
+      const padding = PICKUP_WIDTH - box.x0 - expected;
+      if (padding < 0 || padding > 6) continue;
       const amount = Number(digits);
       if (!Number.isSafeInteger(amount) || amount <= 0) continue;
-      if (votes.has(amount)) return amount;
-      votes.add(amount);
+      if (votes.has(amount) && votes.get(amount) !== left) return amount;
+      votes.set(amount, left);
     }
   }
 
@@ -89,6 +101,7 @@ export function setupPickupCapture(onCount, onWalletOpen) {
         job.layout === activeLayout && job.band === activeLayout.preferredBand && job.newest) : -1;
       const [job] = owner.queue.splice(Math.max(0, priority), 1);
       const { source, slot, band, top, layout } = job;
+      if (job.event?.counted) continue;
       if (!job.line && (layout.classic || layout.band !== undefined && band !== layout.band)) continue;
       try {
         worker ??= await createOcrWorker();
@@ -96,16 +109,14 @@ export function setupPickupCapture(onCount, onWalletOpen) {
           const amount = await readAmount(job);
           if (run !== owner) continue;
           job.event.queued = false;
+          if (job.event.counted) continue;
           if (amount !== undefined) {
-            layout.confirmedFont = true;
-            job.event.counted = true;
-            if (!job.event.bottom || job.event.bottom.amount !== amount) {
-              if (job.event.bottom) job.event.bottom.amount = amount;
-              if (!job.event.baseline) count(owner, amount, job.at);
-            }
-          } else {
+            acceptNotice(owner, layout, job.event, amount);
+          } else if (job.event.attempts >= 5) {
             owner.lastUnreadableAt = job.at;
             owner.incomplete = true;
+          } else {
+            job.event.retryAt = Date.now() + 100;
           }
           continue;
         }
@@ -198,6 +209,13 @@ export function setupPickupCapture(onCount, onWalletOpen) {
     const old = layout.rows ?? [];
     const floor = Math.max(layout.floor ?? 0, ...lines.map(line => line.y));
     const { rows, shift } = followPickupNotices(old, lines, now, firstFrame);
+    for (const { event } of old) {
+      if (event.eligible && !event.baseline && !event.counted && !event.queued &&
+          !rows.some(row => row.event === event)) {
+        run.lastUnreadableAt = event.at;
+        run.incomplete = true;
+      }
+    }
     layout.rows = rows;
     layout.floor = floor;
     if (!layout.classic && now >= (layout.retryAt ?? 0) && lines.some(line => line.score >= 55)) {
@@ -214,9 +232,22 @@ export function setupPickupCapture(onCount, onWalletOpen) {
     }
     layout.blankSince = newest ? null : layout.blankSince ?? now;
     for (const { line, seen, event } of rows) {
-      if (seen !== now || event.counted || event.queued || (event.attempts ?? 0) >= 5) continue;
-      if (line.y < floor - 2 && floor - line.y >= shift - 2) continue;
-      if (line === newest) event.bottom ??= layout.bottom;
+      if (seen !== now || event.baseline || event.counted) continue;
+      // An item or EXP can push an unreadable pickup up while OCR is busy.
+      // Retry the same tracked event there, never an unrelated older line.
+      if (!event.eligible) {
+        if (line.y < floor - 2 && floor - line.y >= shift - 2) continue;
+        event.eligible = true;
+      }
+      if (line.y === newest?.y) event.bottom ??= layout.bottom;
+      if (line.amount) {
+        acceptNotice(run, layout, event, line.amount);
+        continue;
+      }
+      // Give the next few frames a chance to clear a passing background
+      // before OCR can commit a plausible but incorrect partial glyph.
+      if (line.x >= 156 && now - event.at < 280) continue;
+      if (event.queued || (event.attempts ?? 0) >= 5 || now < event.retryAt) continue;
       if (run.queue.length >= MAX_QUEUE) { run.incomplete = true; continue; }
       event.queued = true;
       event.attempts = (event.attempts ?? 0) + 1;

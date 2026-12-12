@@ -1,11 +1,11 @@
-import { createSession, activeMilliseconds, pauseSession, resumeSession, stopSession, finishSession, fillSessionDetails, sameCharacterName, MAX_LEVELS_PER_SESSION } from './session.js?v=0.9.8';
-import { experienceToNext } from './experience.js?v=0.9.8';
-import { saveProfile } from './profile.js?v=0.9.8';
-import { emptyState, restoreState } from './state.js?v=0.9.8';
-import { setupImageImport } from './ocr.js?v=0.9.8';
-import { setupScreenCapture } from './screen-capture.js?v=0.9.8';
-import { ATTRIBUTES, CHARACTER_FIELDS, COMBAT_FIELDS, PROGRESS_FIELDS } from './character-fields.js?v=0.9.8';
-import { JOBS, profileClass, classLabel, validClass } from './jobs.js?v=0.9.8';
+import { createSession, activeMilliseconds, pauseSession, resumeSession, stopSession, finishSession, fillSessionDetails, sameCharacterName, matchesCapture, MAX_LEVELS_PER_SESSION } from './session.js?v=0.9.9';
+import { experienceToNext } from './experience.js?v=0.9.9';
+import { saveProfile } from './profile.js?v=0.9.9';
+import { emptyState, restoreState } from './state.js?v=0.9.9';
+import { setupImageImport } from './ocr.js?v=0.9.9';
+import { setupScreenCapture } from './screen-capture.js?v=0.9.9';
+import { ATTRIBUTES, CHARACTER_FIELDS, COMBAT_FIELDS, PROGRESS_FIELDS } from './character-fields.js?v=0.9.9';
+import { JOBS, profileClass, classLabel, validClass } from './jobs.js?v=0.9.9';
 
 const STORAGE_KEY = 'msproject-tracker.v1';
 const $ = id => document.getElementById(id);
@@ -251,11 +251,12 @@ function setCaptureField(control, value) {
   return true;
 }
 
-function applyScreenValues(values) {
+function applyScreenValues(values, identity = values) {
   const session = state.current;
   const form = $(session ? 'finish-form' : 'start-form');
   const expectedName = session?.character || (form.elements.character?.readOnly ? form.elements.character.value : '');
-  if (expectedName && values.name && !sameCharacterName(values.name, expectedName)) {
+  const variant = expectedName && values.name && !sameCharacterName(values.name, expectedName);
+  if (variant && (!session || !matchesCapture(session, { ...identity, name: values.name }))) {
     return 'El personaje leído es distinto del que figura en la sesión. Revisa la ventana compartida.';
   }
   const sessionDetails = values.mapConfirmed === false ? { ...values, map: undefined } : values;
@@ -267,6 +268,11 @@ function applyScreenValues(values) {
     });
   }
   if (session && session.status !== 'finishing') return '';
+  if (session && variant) {
+    const hint = $('finish-name-hint');
+    hint.textContent = `La captura dice «${values.name}». Se mantiene «${expectedName}» en la sesión. Revisa los valores antes de guardar.`;
+    hint.hidden = false;
+  }
   if (!session) {
     setCaptureField(form.elements.character, values.name);
     if (values.mapConfirmed !== false) setCaptureField(form.elements.map, values.map);
@@ -360,6 +366,7 @@ function render() {
     : 'Introduce tus valores actuales y pulsa Iniciar.';
   if (session) fillInitialValues(session);
   if (isFinishing && initializedFinishId !== session.id) {
+    $('finish-name-hint').hidden = true;
     const form = $('finish-form');
     form.reset();
     form.elements.level.value = session.initialLevel;
