@@ -17,6 +17,7 @@ const FRAME_RETRY_DELAY = 600;
 const OCR_IDLE_LIMIT = 20000;
 const OCR_FRAME_LIMIT = 40000;
 const FORMAT = new Intl.NumberFormat('es', { maximumFractionDigits: 2 });
+const RATE_FORMAT = new Intl.NumberFormat('es', { maximumFractionDigits: 0 });
 const TIME = new Intl.DateTimeFormat('es', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
 function retainIdentity(previous, reading) {
@@ -53,7 +54,13 @@ export function setupScreenCapture(getSession, applyValues) {
   const status = $('screen-status');
   const finalMesos = $('finish-form').elements.mesos;
   const finalMesosStatus = $('finish-mesos-status');
-  const pickups = setupPickupCapture(refresh);
+  const pickups = setupPickupCapture(refresh, () => {
+    const current = connection;
+    if (!current?.ready || current.reading || getSession()?.status !== 'running') return;
+    // Let the displayed video catch up with the incoming track before OCR.
+    clearTimeout(current.timer);
+    current.timer = setTimeout(() => takeReading(current), 100);
+  });
   let connection = null;
   let permissionRequest = null;
   let previousSession = null;
@@ -166,7 +173,8 @@ export function setupScreenCapture(getSession, applyValues) {
     if (tracking) {
       const exp = live.exp;
       const mesos = live.mesos;
-      const warmingUp = activeMilliseconds(session, Date.now()) < MIN_EXP_RATE_TIME;
+      const activeMs = activeMilliseconds(session, Date.now());
+      const warmingUp = activeMs < MIN_EXP_RATE_TIME;
       // Use the same rounded rate for the display and the next-level estimate.
       const rate = warmingUp || exp?.rate == null ? null : Number(exp.rate.toFixed(2));
       $('screen-exp').textContent = exp ? [
@@ -186,9 +194,9 @@ export function setupScreenCapture(getSession, applyValues) {
       $('screen-mesos').textContent = FORMAT.format(mesos?.value ?? session.initialMesos);
       $('screen-mesos-time').textContent = mesos ? stamp(mesos) : 'Saldo inicial';
       const earnings = pickups.earnings(session.id);
-      const hours = activeMilliseconds(session, Date.now()) / 3_600_000;
+      const hours = activeMs / 3_600_000;
       const gained = earnings?.value ?? 0;
-      const rateText = !warmingUp && hours > 0 ? ` · ${FORMAT.format(Math.round(gained / hours))} mesos/h` : '';
+      const rateText = warmingUp ? '' : ` · ${RATE_FORMAT.format(gained / hours)} mesos/h`;
       $('screen-pickups').textContent = `${FORMAT.format(gained)}${rateText}`;
       const source = earnings?.verified ? 'Confirmado por inventario' : 'Estimado por avisos';
       const detail = session.status === 'paused' ? 'En pausa' : !connection ? 'Captura detenida'
@@ -326,9 +334,9 @@ export function setupScreenCapture(getSession, applyValues) {
       pickups.sync(session, video, current.pickupRegions);
       const earnings = phase === 'running' ? pickups.earnings(session.id) : null;
       earnings?.beginFrame(capturedAt);
-      if (current.balanceHint?.resolution === canvas.captureResolution && !isWalletVisible(frame, current.balanceHint.box)) {
-        earnings?.closed(capturedAt);
-      }
+      const hint = current.balanceHint?.resolution === canvas.captureResolution ? current.balanceHint : null;
+      const walletVisible = hint && isWalletVisible(frame, hint.box);
+      if (hint && !walletVisible) earnings?.closed(capturedAt);
 
       if (!current.worker) {
         const worker = await createOcrWorker();
@@ -339,7 +347,7 @@ export function setupScreenCapture(getSession, applyValues) {
         current.worker = worker;
       }
       const searchInventory = previousReading ? previousReading.mesos === undefined
-        : forReview || force || capturedAt - (current.lastInventorySearch ?? 0) >= INVENTORY_RETRY;
+        : forReview || force || (hint?.visible && !walletVisible) || capturedAt - (current.lastInventorySearch ?? 0) >= INVENTORY_RETRY;
       const readMap = !balanceOnly && (previousReading ? !previousReading.mapConfirmed
         : forReview || force || capturedAt - (current.lastMapSearch ?? 0) >= MAP_INTERVAL);
       if (searchInventory) current.lastInventorySearch = capturedAt;
@@ -392,7 +400,7 @@ export function setupScreenCapture(getSession, applyValues) {
             }, { balanceOnly, scanInventoryLabels: balanceOnly ? current.finalBalanceAttempts % 3 === 0 : forReview || force, readMap,
               lastProgress: phase === 'running' && !liveBeforeFrame.pendingLevel
                 ? liveBeforeFrame.exp ?? { value: session.initialExp, level: session.initialLevel } : undefined,
-              previousBalanceBox: current.balanceHint?.resolution === canvas.captureResolution ? current.balanceHint.box : undefined }),
+              previousBalanceBox: walletVisible ? hint.box : undefined }),
           deadline
         ]);
       } catch (error) {
@@ -406,8 +414,8 @@ export function setupScreenCapture(getSession, applyValues) {
         values = partialReading;
       }
       if (!currentPhase() || !values) return;
-      if (values.balanceBox) current.balanceHint = { box: values.balanceBox, resolution: canvas.captureResolution };
-      else if (!expired) current.balanceHint = null;
+      if (values.balanceBox) current.balanceHint = { box: values.balanceBox, resolution: canvas.captureResolution, visible: true };
+      else if (hint && !expired) hint.visible = false;
       if (balanceOnly) {
         diagnosis = { capturedAt, ...diagnosis, inventory: values.inventory, balanceCapturedAt: capturedAt,
           balanceSource: values.balanceSource, balanceAttempts: values.balanceAttempts, balanceMs: values.balanceMs };

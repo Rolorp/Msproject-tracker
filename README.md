@@ -76,7 +76,9 @@ En Chrome o Edge de escritorio, pulsa **Compartir ventana** y selecciona MapleSt
 
 Durante la sesión se lee el número de EXP de la barra inferior cada pocos segundos. Si una lectura queda pendiente, se conserva el último número de EXP confirmado y su hora de captura. Cuando dos lecturas confirman una subida de nivel, la tasa de EXP se actualiza con los requisitos de la tabla local. La tasa de EXP usa el tiempo activo hasta la última lectura confirmada.
 
-**Mesos netos de la sesión** muestra cuánto ha cambiado tu saldo desde el inicio. Con el inventario cerrado, el tracker suma los avisos de recogida del borde derecho. Al leer el inventario, ajusta el acumulado a **saldo actual menos saldo inicial**. Al cerrarlo, continúa sumando desde ahí. Una compra o una venta también cambia tu saldo. La etiqueta de la tarjeta indica si el importe viene del inventario o es una estimación por avisos.
+**Mesos netos de la sesión** muestra cuánto ha cambiado tu saldo desde el inicio. Con el inventario cerrado, el tracker suma los avisos de recogida del borde derecho. Al leer el inventario, ajusta el acumulado a **saldo actual menos saldo inicial**. Al cerrarlo, continúa sumando desde ahí. Una compra o una venta también cambia tu saldo.
+
+La etiqueta cambia de **Estimado por avisos** a **Confirmado por inventario** cuando se lee el saldo. Si reabres el inventario en la misma posición, el tracker reconoce la casilla y solicita una lectura. Si lo mueves, la búsqueda por toda la ventana puede tardar unos segundos. Deja el saldo visible hasta que aparezca la confirmación.
 
 Tras el primer minuto, la tarjeta muestra una sola tasa de mesos por hora, calculada con el neto y el tiempo activo. El resultado final usa el saldo de cierre y admite los ajustes manuales de transferencias y consumibles. Si varios avisos desaparecen entre fotogramas, la siguiente lectura del inventario corrige el recuento. Puedes seleccionar la zona de avisos con **Marcar zonas → Avisos de recogida**.
 

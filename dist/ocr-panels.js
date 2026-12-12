@@ -361,7 +361,7 @@ export function minimapHeaderRegions({ data, width, height }) {
     && y1 - y0 <= (x1 - x0) * .15);
 }
 
-export function hudGaugeRegions({ data, width, height }, startRatio = .87, preferThreeGauges = false) {
+export function hudGaugeRegions({ data, width, height }, startRatio = .87) {
   const tone = (x, y) => {
     const offset = (y * width + x) * 4;
     const r = data[offset], g = data[offset + 1], b = data[offset + 2];
@@ -406,7 +406,10 @@ export function hudGaugeRegions({ data, width, height }, startRatio = .87, prefe
           y0: Math.max(0, top - gap * .145), y1: top - gap * .025 },
         level: hudLevelBox(height, hp.x, gap, top)
       };
-      if (!preferThreeGauges || fill) return regions;
+      // The bottom of the yellow gauge has tick marks. A single segment
+      // there can look like 8% even when the continuous fill is above 50%.
+      // Prefer all three gauges through the middle, ahead of red/blue buttons.
+      if (fill && y - top <= gap * .082) return regions;
       fallback ??= regions;
     }
   }

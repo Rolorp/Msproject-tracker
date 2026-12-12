@@ -1,4 +1,4 @@
-import { PICKUP_WIDTH as width } from './pickup-log.js?v=0.9.8';
+import { PICKUP_WIDTH as width, PITCH, ROWS } from './pickup-log.js?v=0.9.8';
 
 // The Classic World pickup font has a fixed "mesos (+" suffix. Locate its
 // light strokes against their shadow at HUD scale before reading any digits.
@@ -83,30 +83,41 @@ function digitSimilarity(a, b) {
   return dot / (Math.sqrt(aa * bb) || 1);
 }
 
-// Match older notices first. A notice can stay on its row or move up when
-// new events arrive. A second identical amount below it is a distinct event.
+// Every line in the log scrolls the same distance. A faded amount that
+// reappears above two stationary lines must not steal either one's identity.
 export function followPickupNotices(previous, lines, now, firstFrame) {
-  const available = previous.filter(old => !old.missing || now - old.missing < 700);
-  const next = [];
-  for (const line of lines) {
-    let best = -1, score = 0;
-    for (let i = 0; i < available.length; i++) {
-      const old = available[i];
-      const delta = old.line.y - line.y;
-      if (delta < -2 || delta > 72 || Math.abs(delta - Math.round(delta / 14) * 14) > 2) continue;
-      const similarity = digitSimilarity(old.line, line);
-      if (similarity > score && similarity >= .89) { best = i; score = similarity; }
+  const available = previous.filter(old => old.missing === undefined || now - old.missing < 700);
+  let shift = 0, bestScore = 0;
+  let matches = [];
+  for (let offset = 0; offset < ROWS; offset++) {
+    const distance = offset * PITCH;
+    let score = 0;
+    const candidate = lines.map(line => {
+      const prior = available.find(old => Math.abs(old.line.y - line.y - distance) <= 2);
+      if (!prior) return;
+      const similarity = digitSimilarity(prior.line, line);
+      if (similarity < .89) return;
+      score += prior.missing === undefined ? similarity : similarity * .5;
+      return prior;
+    });
+    // For two identical consecutive pickups, both hypotheses match one
+    // amount. The extra row immediately above the old one confirms arrival.
+    const extraRow = offset === 1 && lines.length > available.length && candidate.some(Boolean);
+    if (score > bestScore || (extraRow && score === bestScore)) {
+      shift = distance;
+      matches = candidate;
+      bestScore = score;
     }
-    const match = best >= 0 ? available.splice(best, 1)[0] : null;
-    const event = match?.event ?? { at: now, baseline: firstFrame };
-    next.push({ line, seen: now, event });
   }
-  // An obscured older row can reappear while fading. Remember it briefly
-  // unless another readable notice has already taken its place.
+
+  const rows = lines.map((line, i) => ({
+    line, seen: now, event: matches[i]?.event ?? { at: now, baseline: firstFrame }
+  }));
   for (const old of available) {
-    if (!next.some(row => Math.abs(row.line.y - old.line.y) <= 2)) {
-      next.push({ ...old, missing: old.missing ?? now });
+    const y = old.line.y - shift;
+    if (y >= 0 && !rows.some(row => Math.abs(row.line.y - y) <= 2)) {
+      rows.push({ ...old, line: { ...old.line, y }, missing: old.missing ?? now });
     }
   }
-  return next;
+  return { rows, shift };
 }

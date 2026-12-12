@@ -19,6 +19,26 @@ test('localiza la EXP y el nivel con la barra inferior centrada en una ventana a
   assert.ok(regions.level.x0 <= 624 && regions.level.x1 > 667 && regions.level.y1 >= 1419);
 });
 
+test('prefiere el centro de las tres barras a los botones y las divisiones del borde de EXP', () => {
+  const width = 2560, height = 1440;
+  const data = new Uint8ClampedArray(width * height * 4);
+  function bar(x, y, length, bottom, rgb) {
+    for (let row = y; row < bottom; row++) for (let i = x; i < x + length; i++) {
+      data.set([...rgb, 255], (row * width + i) * 4);
+    }
+  }
+  const hp = [194, 32, 32], mp = [20, 92, 206], exp = [200, 210, 30];
+  bar(1610, 1380, 126, 1438, hp);
+  bar(1747, 1380, 126, 1438, mp);
+  bar(944, 1408, 168, 1433, hp);
+  bar(1146, 1408, 120, 1433, mp);
+  bar(1358, 1408, 114, 1427, exp);
+  for (let x = 1358; x < 1458; x += 20) bar(x, 1427, 18, 1433, exp);
+  const found = hudGaugeRegions({ data, width, height });
+  assert.ok(found.exp.x0 < 1358 && found.exp.x1 > 1472);
+  assert.ok(Math.abs(found.fillPercent - 53) < 1);
+});
+
 test('localiza la cabecera del minimapa en la parte inferior derecha con dos escalas', () => {
   for (const scale of [1, 2]) {
     const width = 1280 * scale, height = 720 * scale;

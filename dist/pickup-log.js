@@ -3,8 +3,8 @@ import { hudGaugeRegions } from './ocr-panels.js?v=0.9.8';
 export const PICKUP_WIDTH = 240;
 export const PICKUP_HEIGHT = 92;
 export const PICKUP_SEARCH_HEIGHT = 304;
-const ROWS = 6;
-const PITCH = 14;
+export const ROWS = 6;
+export const PITCH = 14;
 const FIRST_CENTER = 10;
 const ROW_HEIGHT = 12;
 
@@ -36,7 +36,7 @@ function desktopEdge({ data, width }, bottom, scale, right) {
 
 export function pickupRegions(frame, marked, previous) {
   if (marked) return [marked];
-  const hud = hudGaugeRegions(frame, .87, true) ?? hudGaugeRegions(frame, .73, true);
+  const hud = hudGaugeRegions(frame) ?? hudGaugeRegions(frame, .73);
   if (hud?.fillPercent == null && previous?.length) return previous;
   const gap = hud && (hud.exp.x1 - hud.exp.x0) / 1.14;
   const hudScale = gap > 30 ? gap / 108 : Math.min(frame.width / 1280, frame.height / 720);

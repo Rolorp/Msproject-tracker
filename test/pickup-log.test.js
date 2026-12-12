@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { followPickupNotices } from '../dist/pickup-notices.js';
 import { pickupArrivals, parsePickupMesos, pickupRegions, pickupStackCandidates, pickupRows } from '../dist/pickup-log.js';
 
 const glyphs = start => {
@@ -109,15 +110,24 @@ test('reads positive mesos notices without interpreting EXP, items or broken amo
   assert.equal(parsePickupMesos('Orange Potion x1 earned. (Use)'), undefined);
 });
 
-test('each matching notice keeps its identity as it scrolls, even at slow frame rates', async () => {
-  const { followPickupNotices } = await import('../dist/pickup-notices.js');
+test('each matching notice keeps its identity as it scrolls, even at slow frame rates', () => {
   const line = y => ({ x: 163, y, signature: [1, 0, 3, 5] });
-  const first = followPickupNotices([], [line(144)], 100, true);
+  const { rows: first } = followPickupNotices([], [line(144)], 100, true);
   assert.ok(first[0].event.baseline);
-  const two = followPickupNotices(first, [line(130), line(144)], 1300, false);
+  const { rows: two } = followPickupNotices(first, [line(130), line(144)], 1300, false);
   assert.equal(two[0].event, first[0].event);
   assert.notEqual(two[1].event, first[0].event);
   assert.equal(two[1].event.at, 1300);
-  const still = followPickupNotices(two, [line(130), line(144)], 2700, false);
+  const { rows: still } = followPickupNotices(two, [line(130), line(144)], 2700, false);
   assert.deepEqual(still.map(row => row.event), two.map(row => row.event));
+});
+
+test('a fading row cannot displace two stationary notices and count the middle one twice', () => {
+  const line = (y, signature) => ({ x: 163, y, signature });
+  const upper = [1, 1, 0, 0], lower = [0, 0, 1, 1];
+  const { rows } = followPickupNotices([], [line(130, upper), line(144, lower)], 100, false);
+  const next = followPickupNotices(rows, [line(102, upper), line(130, upper), line(144, lower)], 150, false);
+  assert.equal(next.shift, 0);
+  assert.equal(next.rows[1].event, rows[0].event);
+  assert.equal(next.rows[2].event, rows[1].event);
 });

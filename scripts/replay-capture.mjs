@@ -367,19 +367,40 @@ async function runSyntheticReplay(evaluate) {
           await delay(300);
           await draw({ ...mode, expGain: true, notices: ['You received EXP (+2)', 'You have gained mesos (+4)'] });
           await waitFor(() => evaluate(`${net}.replaceAll('.', '').startsWith('1163')`), 'continúa el neto tras cerrar el inventario');
+          if (windowed) {
+            await draw({ ...mode, walletX: 650, amount: '175,533', expGain: true });
+            await waitFor(() => evaluate('document.getElementById("screen-mesos").textContent.replaceAll(".", "") === "175533"'),
+              'reapertura del inventario sin pulsar Leer ahora', 5000);
+            await waitFor(() => evaluate('!document.getElementById("screen-read").disabled'), 'fin de lectura automática del saldo');
+          }
           await draw({ ...mode, expGain: true });
           await delay(240);
+          if (windowed) {
+            // Freeze the session clock so the live and saved rates use the same denominator.
+            await evaluate(`(() => {
+              const { current } = JSON.parse(localStorage.getItem('msproject-tracker.v1'));
+              window.originalNow = Date.now;
+              Date.now = () => current.resumedAt + 120000;
+            })()`);
+            await waitFor(() => evaluate(`${net}.replaceAll('.', '') === '1163 · 34890 mesos/h'`), 'tasa a los dos minutos activos');
+            assert.equal(await evaluate('document.getElementById("screen-live").textContent.split("mesos/h").length - 1'), 1);
+          }
           await click('stop');
           const finish = 'document.getElementById("finish-form")';
           await waitFor(() => evaluate(`!${finish}.hidden && ${finish}.elements.mesos.value === ''`), 'saldo final pendiente');
-          await draw({ ...mode, walletX: 977, amount: '0', expGain: true });
-          await waitFor(() => evaluate(`${finish}.elements.mesos.value === '0' && ${finish}.elements.exp.value === '85921'`),
+          const balance = windowed ? '175,533' : '0';
+          await draw({ ...mode, walletX: 977, amount: balance, expGain: true });
+          await waitFor(() => evaluate(`${finish}.elements.mesos.value === '${balance.replace(',', '')}' && ${finish}.elements.exp.value === '85921'`),
             'saldo final leído al abrir el inventario');
           const history = 'JSON.parse(localStorage.getItem("msproject-tracker.v1")).history';
           const historyLength = await evaluate(`${history}.length`);
           await evaluate(`${finish}.requestSubmit()`);
           const saved = await waitFor(() => evaluate(`${history}.length === ${historyLength + 1} && ${history}[0]`), 'resultado guardado');
-          assert.equal(saved.netMesos, -174370, 'saldo neto al guardar con saldo final cero');
+          assert.equal(saved.netMesos, windowed ? 1163 : -174370, 'saldo neto al guardar');
+          if (windowed) {
+            assert.equal(saved.mesosPerHour, 34890);
+            assert.equal(await evaluate('document.getElementById("result-mesos-rate").textContent.replaceAll(".", "")'), '34890');
+          }
           assert.equal(saved.pickupSummary.mesos, 12);
           assert.equal(saved.pickupSummary.notices, 3);
           if (slow) assert.equal(saved.pickupSummary.partial, true, 'los huecos de vídeo quedan registrados');
@@ -391,6 +412,7 @@ async function runSyntheticReplay(evaluate) {
         console.error(label, await read(), status);
         throw error;
       } finally {
+        await evaluate('if (window.originalNow) { Date.now = window.originalNow; delete window.originalNow; }');
         await click('screen-stop');
       }
     }
