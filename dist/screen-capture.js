@@ -1,11 +1,11 @@
-import { recognizeSessionFrame, isWalletVisible } from './ocr-image.js?v=0.9.8';
-import { createOcrWorker } from './ocr-worker.js?v=0.9.8';
-import { activeMilliseconds, freshFinishReading, recordLiveProgress, sameCharacterName } from './session.js?v=0.9.8';
-import { setupCaptureZones } from './screen-zones.js?v=0.9.8';
-import { estimateNextLevel } from './experience.js?v=0.9.8';
-import { CLASSIC_WORLD_LEVEL_CAP } from './classic-world-exp.js?v=0.9.8';
-import { pickupRegions } from './pickup-log.js?v=0.9.8';
-import { setupPickupCapture } from './pickup-capture.js?v=0.9.8';
+import { recognizeSessionFrame, isWalletVisible } from './ocr-image.js?v=0.9.9';
+import { createOcrWorker } from './ocr-worker.js?v=0.9.9';
+import { activeMilliseconds, freshFinishReading, recordLiveProgress, sameCharacterName, matchesCapture } from './session.js?v=0.9.9';
+import { setupCaptureZones } from './screen-zones.js?v=0.9.9';
+import { estimateNextLevel } from './experience.js?v=0.9.9';
+import { CLASSIC_WORLD_LEVEL_CAP } from './classic-world-exp.js?v=0.9.9';
+import { pickupRegions } from './pickup-log.js?v=0.9.9';
+import { setupPickupCapture } from './pickup-capture.js?v=0.9.9';
 
 const INTERVAL = 3500;
 const FINAL_BALANCE_INTERVAL = 2500;
@@ -53,6 +53,7 @@ export function setupScreenCapture(getSession, applyValues) {
   const markZones = $('screen-mark-zones');
   const status = $('screen-status');
   const finalMesos = $('finish-form').elements.mesos;
+  const finalExp = $('finish-form').elements.exp;
   const finalMesosStatus = $('finish-mesos-status');
   const pickups = setupPickupCapture(refresh, () => {
     const current = connection;
@@ -68,6 +69,7 @@ export function setupScreenCapture(getSession, applyValues) {
   let live = {};
   let diagnosis = null;
   let latestReading = null;
+  let finalConflict = '';
   let notice = 'Selecciona la ventana de MapleStory. Abre el inventario al tomar los valores iniciales y finales.';
   const captureZones = setupCaptureZones(() => connection?.frame, () => {
     if (connection) {
@@ -76,7 +78,7 @@ export function setupScreenCapture(getSession, applyValues) {
     }
     takeReading(connection, getSession()?.status !== 'running', true);
   });
-  const wantsFinalBalance = () => getSession()?.status === 'finishing' && finalMesos.value === '';
+  const wantsFinalBalance = () => !finalConflict && getSession()?.status === 'finishing' && finalMesos.value === '';
 
   function stamp(value) {
     if (!value) return '';
@@ -150,8 +152,8 @@ export function setupScreenCapture(getSession, applyValues) {
     $('screen-live').hidden = !tracking || (!connection && !live.exp && !live.mesos && !pickedUp?.count);
 
     if (status.textContent !== notice) status.textContent = notice;
-    const balancePrompt = wantsFinalBalance() ? connection
-      ? 'Leyendo… Abre el inventario para capturar el saldo.' : 'Comparte la ventana o escribe el saldo final.' : '';
+    const balancePrompt = finalConflict || (wantsFinalBalance() ? connection
+      ? 'Leyendo… Abre el inventario para capturar el saldo.' : 'Comparte la ventana o escribe el saldo final.' : '');
     if (finalMesosStatus.textContent !== balancePrompt) finalMesosStatus.textContent = balancePrompt;
     finalMesosStatus.hidden = !balancePrompt;
     renderDiagnostics(tracking);
@@ -211,8 +213,12 @@ export function setupScreenCapture(getSession, applyValues) {
     review = { values, capturedAt };
     const conflict = applyValues(values);
     const finishing = getSession()?.status === 'finishing';
+    if (finishing) finalConflict = conflict;
     const messages = [];
-    if (finishing && values.mesos === undefined) {
+    if (finishing && finalExp.value === '') {
+      messages.push('EXP pendiente. Mantén visible la barra inferior o completa la cifra manualmente.');
+    }
+    if (finishing && finalMesos.value === '') {
       messages.push('Abre el inventario para que el tracker lea los mesos automáticamente.');
     }
     if (!finishing && values.map === undefined) messages.push(values.mapVisible
@@ -229,6 +235,7 @@ export function setupScreenCapture(getSession, applyValues) {
     permissionRequest = null;
     const current = connection;
     connection = null;
+    finalConflict = '';
     diagnosis = null;
     latestReading = null;
     if (current) {
@@ -248,6 +255,13 @@ export function setupScreenCapture(getSession, applyValues) {
     if (getSession()?.status === 'running') {
       const elapsed = Date.now() - (current.attemptedAt ?? Date.now());
       current.timer = setTimeout(() => takeReading(current), Math.max(400, INTERVAL - elapsed));
+    } else if (!finalConflict && getSession()?.status === 'finishing' && finalExp.value === '' && current.expRetries < 2) {
+      // A balance-only retry cannot recover a missed final EXP reading.
+      current.timer = setTimeout(() => {
+        if (finalExp.value !== '') return schedule(current);
+        current.expRetries++;
+        takeReading(current, true);
+      }, FRAME_RETRY_DELAY);
     } else if (wantsFinalBalance()) {
       current.timer = setTimeout(() => takeReading(current, true, false, null, true), FINAL_BALANCE_INTERVAL);
     }
@@ -386,8 +400,10 @@ export function setupScreenCapture(getSession, applyValues) {
               if (readMap && reading.map) current.location = reading;
               if (forReview) {
                 review = { values: display, capturedAt };
-                applyValues(display);
-              } else if (!readDetails || reading.name && (!session.character || sameCharacterName(reading.name, session.character))) {
+                // A partial frame can contain numbers before the character has
+                // been identified. Check the complete reading before closing.
+                if (phase !== 'finishing') applyValues(display);
+              } else if (!readDetails || reading.name && matchesCapture(session, reading)) {
                 // All partial results belong to one frame. A second field
                 // arriving must not count as another confirmation of a level.
                 live = recordLiveProgress(liveBeforeFrame, reading, session, capturedAt);
@@ -420,7 +436,8 @@ export function setupScreenCapture(getSession, applyValues) {
         diagnosis = { capturedAt, ...diagnosis, inventory: values.inventory, balanceCapturedAt: capturedAt,
           balanceSource: values.balanceSource, balanceAttempts: values.balanceAttempts, balanceMs: values.balanceMs };
         if (values.mesos !== undefined && wantsFinalBalance()) {
-          const conflict = applyValues({ mesos: values.mesos, name: current.characterName });
+          const conflict = applyValues({ mesos: values.mesos, name: current.characterName }, review?.values);
+          finalConflict = conflict;
           if (!conflict) review = { values: { ...review?.values, mesos: values.mesos }, capturedAt: review?.capturedAt ?? capturedAt };
           notice = conflict || 'Saldo final leído.';
         }
@@ -462,7 +479,8 @@ export function setupScreenCapture(getSession, applyValues) {
         } else if (!expired && values.inventory === 'missing') earnings?.closed(capturedAt);
         latestReading = {
           capturedAt,
-          values: { ...values, name: current.characterName, exp: live.exp !== previousExp ? values.exp : undefined }
+          values: { ...retainIdentity(current.details, values), name: current.characterName,
+            exp: live.exp !== previousExp ? values.exp : undefined }
         };
         notice = timedOut ? 'Se agotó el tiempo de lectura. Se conservaron los valores detectados.'
           : expired ? 'La lectura se interrumpió. Se conservaron los valores detectados.'
@@ -532,7 +550,7 @@ export function setupScreenCapture(getSession, applyValues) {
         return;
       }
       const video = document.createElement('video');
-      const current = { stream, track, video, ready: false, reading: false, reviewQueued: false };
+      const current = { stream, track, video, ready: false, reading: false, reviewQueued: false, expRetries: 0 };
       opened = current;
       connection = current;
       permissionRequest = null;
@@ -601,6 +619,7 @@ export function setupScreenCapture(getSession, applyValues) {
         }
       }
       if (session?.status !== previous?.status) {
+        finalConflict = '';
         if (connection) clearTimeout(connection.timer);
         review = null;
         if (session?.status === 'running') {
@@ -609,7 +628,10 @@ export function setupScreenCapture(getSession, applyValues) {
             takeReading(connection);
           }
         } else if (session?.status === 'finishing') {
-          if (connection) connection.finalBalanceAttempts = 0;
+          if (connection) {
+            connection.finalBalanceAttempts = 0;
+            connection.expRetries = 0;
+          }
           const recent = freshFinishReading(latestReading, session.endedAt);
           if (recent) {
             applyReview(recent.values, recent.capturedAt, true);

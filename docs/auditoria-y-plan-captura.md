@@ -134,3 +134,37 @@ Para comprobar la interfaz se usó el mismo vídeo como pista local de 15 fotogr
 - **Diagnóstico.** El registro interno `pickupSummary` conserva la suma de avisos y puede marcar `partial` si hay huecos de vídeo, cambios de recorte o cifras ilegibles, incluso si un reintento recupera el importe. La tasa visible y el historial usan el neto conciliado. La grabación permanece fuera del repositorio.
 
 La matriz sintética se ejecuta con `node scripts/replay-capture.mjs --slow`. Cubre 720p, 1080p, 1440p y 2160p a pantalla completa y en ventana desplazada. A 1440p comprueba las recogidas repetidas, la corrección del neto de 8 a 1.159 y otra recogida hasta 1.163. En pantalla completa se prueba el saldo de cierre cero. En ventana se fija el reloj de prueba en dos minutos activos y se comprueba que la única tasa en vivo, el registro guardado y el resultado coincidan en 34.890 mesos/h. [Ensayo](../scripts/replay-capture.mjs) · [Pruebas del contador](../test/session.test.js)
+
+## Kerning City Subway y cierre de sesión en la versión 0.9.9
+
+En la grabación de Line 1 &lt;Area 2&gt; con resolución de 2560 × 1440, el personaje empieza en el nivel 49 con 5.844 EXP (0,89 %). El saldo inicial es de 313.810 mesos. Al final se ven 6.606 EXP y 314.206 mesos. La diferencia es de 762 EXP y 396 mesos. El inventario permite comprobar la suma de los avisos de forma independiente.
+
+| Segundo aproximado del vídeo | Recogida | Acumulado esperado |
+|---|---:|---:|
+| 19,5 | 76 | 76 |
+| 27,7 | 80 | 156 |
+| 29,8 | 68 | 224 |
+| 32,1 | 45 | 269 |
+| 35,8 | 47 | 316 |
+| 44,9 | 80 | 396 |
+
+### Causas y cambios
+
+- Con la barra de EXP casi vacía, los botones del menú podían confundirse con HP y MP. En una reproducción de la versión anterior el lector contó un único importe falso de 4.943. En la prueba con la barra amarilla reducida, el ancho de búsqueda bajó de 450 a 300 píxeles. [El localizador](../dist/ocr-panels.js) comprueba la posición del nivel naranja y admite el azul claro del parpadeo de MP. [La lectura de EXP](../dist/ocr-image.js) aísla los dígitos entre la etiqueta y el corchete verde para contrastar dos pasadas cuando se utiliza esa referencia. Esto evita aceptar 6.608 en un fotograma que muestra 6.606.
+- Dos recortes del mismo fondo podían dar el mismo error de OCR, por ejemplo 15 en lugar de 45. [El lector de avisos](../dist/pickup-notices.js) compara los trazos de los dígitos con diez patrones locales y verifica el paréntesis de cierre para importes de hasta tres cifras. Rechaza patrones ambiguos. [La cola de lectura](../dist/pickup-capture.js) permite que llegue otro fotograma antes de recurrir al OCR de respaldo. Un aviso puede aparecer ya desplazado por un objeto o por EXP. Conserva su identidad al subir, incluso si un fondo brillante oculta los dígitos.
+- En el formulario de cierre, una letra adicional al final del nombre podía bloquear ambos campos aunque el diagnóstico mostrara cifras. [La comprobación de identidad](../dist/session.js) tolera esa diferencia únicamente en sesiones sin perfil vinculado, con al menos seis caracteres comunes, el mismo job y especialización y el nivel inicial o el siguiente. Conserva el nombre registrado y muestra una advertencia. Las demás discrepancias muestran el motivo del bloqueo. [El cierre](../dist/screen-capture.js) comprueba la lectura completa antes de rellenar los valores y admite dos reintentos de EXP antes de buscar solo el saldo.
+
+### Cómo comprobarlo
+
+Con los vídeos privados en el equipo, ejecuta las dos reproducciones tras preparar el lector. El ensayo compara cada importe en orden y no entrega el inventario al contador. Los vídeos y sus enlaces quedan fuera del repositorio.
+
+```sh
+node scripts/replay-capture.mjs --video="/ruta/al/metro.mp4" --amounts=76,80,68,45,47,80
+node scripts/replay-capture.mjs --video="/ruta/al/bosque.mp4" --amounts=80,84,90,94,87,86,84,78,79,87,78,78,76,78
+node scripts/replay-capture.mjs --slow
+npm test
+```
+
+En la prueba de integración se reprodujo el vídeo del metro como una pista local de 15 fotogramas por segundo en Chromium. Se leyó el inventario del segundo 1, se inició la sesión y se dejó correr el vídeo hasta el segundo 49. La interfaz llegó a 396 antes de reabrir el inventario, mantuvo esa cifra al confirmar el saldo y guardó los dos valores finales sin intervención manual. En un ensayo con carga simultánea se marcó la captura como parcial aunque los seis importes coincidieron. El tiempo de reproducción bajo carga puede variar. Para probar la tasa con un reloj controlado se utiliza la prueba de dos minutos de la matriz sintética, que también cubre la diferencia de una letra en el nombre.
+
+Los dos vídeos validan la lectura de avisos en 1440p. En el resto de resoluciones la matriz comprueba los datos del personaje, el mapa, la EXP y el saldo con imágenes sintéticas. Si un aviso desaparece entre fotogramas, la estimación puede quedar incompleta hasta volver a leer el inventario.

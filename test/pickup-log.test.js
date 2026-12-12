@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { followPickupNotices } from '../dist/pickup-notices.js';
+import { followPickupNotices, readNoticeDigits } from '../dist/pickup-notices.js';
 import { pickupArrivals, parsePickupMesos, pickupRegions, pickupStackCandidates, pickupRows } from '../dist/pickup-log.js';
 
 const glyphs = start => {
@@ -130,4 +130,43 @@ test('a fading row cannot displace two stationary notices and count the middle o
   assert.equal(next.shift, 0);
   assert.equal(next.rows[1].event, rows[0].event);
   assert.equal(next.rows[2].event, rows[1].event);
+});
+
+test('distingue +45 de +47 en el borde y rechaza el texto incompleto', () => {
+  const four = ['...#.','..##.','..##.','.#.#.','.#.#.','#..#.','#####','...#.','...#.'];
+  const five = ['.####','.#...','#....','####.','....#','....#','....#','#...#','.###.'];
+  const seven = ['#####','...#.','...#.','..#..','..#..','..#..','.#...','.#...','.#...'];
+  function draw(x, last, closed) {
+    const gray = new Uint8Array(240 * 304);
+    for (let y = 0; y < 9; y++) {
+      const start = (128 + y) * 240 + x + 53;
+      const text = '.' + four[y] + '..' + last[y] + '.';
+      for (let i = 0; i < text.length; i++) {
+        gray[start + i] = 45 + 4 * y + (text[i] === '#' ? 113 : 0);
+      }
+      if (closed) gray[start + 14 + (y === 0 ? 0 : y < 3 || y === 8 ? 1 : 2)] = 170;
+    }
+    return readNoticeDigits(gray, { x, y: 130 });
+  }
+  for (const x of [163, 169]) {
+    assert.equal(draw(x, five, true), 45);
+    assert.equal(draw(x, seven, true), 47);
+    assert.equal(draw(x, seven, false), undefined);
+    assert.equal(draw(x, Array(9).fill('.....'), true), undefined);
+  }
+});
+
+test('un objeto puede empujar la nueva recogida antes de que se lea su importe', () => {
+  const row = (y, amount, signature = [1, 0]) => ({ x: 163, y, score: 90, amount, signature });
+  const first = followPickupNotices([], [row(116, 45)], 100, false);
+  const fading = followPickupNotices(first.rows, [], 200, false);
+  const next = followPickupNotices(fading.rows, [row(130, undefined)], 300, false);
+  assert.equal(next.shift, 0);
+  const notice = next.rows[0].event;
+  assert.ok(notice.eligible);
+  const clear = followPickupNotices(next.rows, [row(130, 47, [0, 1])], 500, false);
+  assert.equal(clear.rows[0].event, notice);
+  const moved = followPickupNotices(clear.rows, [row(116, 47)], 600, false);
+  assert.equal(moved.rows[0].event, notice);
+  assert.equal(moved.rows[0].line.amount, 47);
 });

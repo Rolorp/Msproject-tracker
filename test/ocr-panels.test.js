@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryFooterRegions, hudGaugeRegions, minimapHeaderRegions } from '../dist/ocr-panels.js';
 
 import { panelImage } from './helpers/panel-image.js';
+import { pickupRegions } from '../dist/pickup-log.js';
 
 test('localiza la EXP y el nivel con la barra inferior centrada en una ventana ancha', () => {
   const width = 2560, height = 1440;
@@ -37,6 +38,21 @@ test('prefiere el centro de las tres barras a los botones y las divisiones del b
   const found = hudGaugeRegions({ data, width, height });
   assert.ok(found.exp.x0 < 1358 && found.exp.x1 > 1472);
   assert.ok(Math.abs(found.fillPercent - 53) < 1);
+
+  // Immediately after a level-up only two yellow pixels are visible.
+  // The buttons must not replace the real gauges and shrink the notice area.
+  bar(1360, 1408, 118, 1433, [120, 120, 120]);
+  bar(616, 1398, 19, 1422, [240, 136, 8]);
+  bar(639, 1398, 19, 1422, [240, 136, 8]);
+  const low = hudGaugeRegions({ data, width, height });
+  assert.ok(low.hasLevelBadge);
+  assert.ok(low.exp.x0 < 1358 && low.exp.x1 > 1472);
+  const stale = [{ x0: width - 300, x1: width, y0: 1060, y1: height }];
+  const region = pickupRegions({ data, width, height }, undefined, stale).at(-1);
+  assert.equal(region.x1 - region.x0, 450);
+  bar(1146, 1408, 120, 1433, [194, 216, 220]);
+  const flashing = hudGaugeRegions({ data, width, height });
+  assert.ok(flashing.hasLevelBadge && flashing.exp.x0 < 1358);
 });
 
 test('localiza la cabecera del minimapa en la parte inferior derecha con dos escalas', () => {

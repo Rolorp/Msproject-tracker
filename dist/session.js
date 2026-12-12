@@ -1,5 +1,5 @@
-import { profileClass, validClass } from './jobs.js?v=0.9.8';
-import { experienceToNext, knownExperienceBetween, canKeepLevel } from './experience.js?v=0.9.8';
+import { profileClass, validClass } from './jobs.js?v=0.9.9';
+import { experienceToNext, knownExperienceBetween, canKeepLevel } from './experience.js?v=0.9.9';
 
 export const MAX_LEVELS_PER_SESSION = 200;
 
@@ -56,6 +56,19 @@ export function createSession(data, now, id, profile = null) {
 export function sameCharacterName(first, second) {
   const normalize = value => value.toLowerCase().replace(/[il1]/g, 'i');
   return normalize(first) === normalize(second);
+}
+
+// Only relax screen OCR for progress, never for saved profiles or renaming.
+export function matchesCapture(session, reading) {
+  const { character, initialLevel, job, specialization } = session;
+  const { name, level } = reading;
+  if (!character || !name || sameCharacterName(character, name)) return true;
+  if (session.profileId || !job || !specialization || job !== reading.job ||
+      specialization !== reading.specialization || !Number.isInteger(level) ||
+      level < initialLevel || level > initialLevel + 1) return false;
+  const [shorter, longer] = character.length < name.length ? [character, name] : [name, character];
+  return shorter.length >= 6 && longer.length === shorter.length + 1 &&
+    /[a-z]$/i.test(longer) && sameCharacterName(shorter, longer.slice(0, -1));
 }
 
 export function fillSessionDetails(session, { name, job, specialization, map }) {

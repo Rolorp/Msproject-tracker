@@ -327,6 +327,8 @@ async function runSyntheticReplay(evaluate) {
           }, `${label} con el inventario movido`);
           assert.equal(moved, '174370', label);
           await waitFor(() => evaluate('!document.getElementById("screen-read").disabled'), `${label} con la segunda lectura completa`);
+          // A stray OCR suffix at start used to block both final fields.
+          if (windowed) await evaluate('document.getElementById("start-form").elements.character.value += "a"');
           await evaluate('document.getElementById("start-form").requestSubmit()');
           await waitFor(() => evaluate('document.getElementById("status").textContent === "En curso"'), 'inicio de sesión');
           await draw({ ...mode, notices: [] });
@@ -392,12 +394,14 @@ async function runSyntheticReplay(evaluate) {
           await draw({ ...mode, walletX: 977, amount: balance, expGain: true });
           await waitFor(() => evaluate(`${finish}.elements.mesos.value === '${balance.replace(',', '')}' && ${finish}.elements.exp.value === '85921'`),
             'saldo final leído al abrir el inventario');
+          assert.equal(await evaluate('document.getElementById("finish-name-hint").hidden'), !windowed);
           const history = 'JSON.parse(localStorage.getItem("msproject-tracker.v1")).history';
           const historyLength = await evaluate(`${history}.length`);
           await evaluate(`${finish}.requestSubmit()`);
           const saved = await waitFor(() => evaluate(`${history}.length === ${historyLength + 1} && ${history}[0]`), 'resultado guardado');
           assert.equal(saved.netMesos, windowed ? 1163 : -174370, 'saldo neto al guardar');
           if (windowed) {
+            assert.equal(saved.character, 'MaplePilot7a');
             assert.equal(saved.mesosPerHour, 34890);
             assert.equal(await evaluate('document.getElementById("result-mesos-rate").textContent.replaceAll(".", "")'), '34890');
           }

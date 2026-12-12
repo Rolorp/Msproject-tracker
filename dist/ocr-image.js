@@ -1,10 +1,10 @@
-import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryLabelRegions, inventoryFooterRegions, hudGaugeRegions, hudIdentityBox, hudLevelBox, minimapLocationBands, minimapHeaderRegions } from './ocr-panels.js?v=0.9.8';
-import { extractValues, layoutText, OCR_FIELDS, parseHudExp, parseJoinedHudExp } from './ocr-parser.js?v=0.9.8';
-import { extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, hudExperienceFits, mergeReadings } from './ocr-evidence.js?v=0.9.8';
-import { balanceDigits, resizePixels, panelPixels, trimBalanceBorders } from './ocr-pixels.js?v=0.9.8';
-import { parseClass, parseOcrClass } from './jobs.js?v=0.9.8';
-import { canKeepLevel } from './experience.js?v=0.9.8';
-import { canonicalMapLabel } from './map-catalog.js?v=0.9.8';
+import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryLabelRegions, inventoryFooterRegions, hudGaugeRegions, levelBadges, hudIdentityBox, hudLevelBox, minimapLocationBands, minimapHeaderRegions } from './ocr-panels.js?v=0.9.9';
+import { extractValues, layoutText, OCR_FIELDS, parseHudExp, parseJoinedHudExp } from './ocr-parser.js?v=0.9.9';
+import { extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, hudExperienceFits, mergeReadings } from './ocr-evidence.js?v=0.9.9';
+import { balanceDigits, resizePixels, panelPixels, trimBalanceBorders } from './ocr-pixels.js?v=0.9.9';
+import { parseClass, parseOcrClass } from './jobs.js?v=0.9.9';
+import { canKeepLevel } from './experience.js?v=0.9.9';
+import { canonicalMapLabel } from './map-catalog.js?v=0.9.9';
 
 function imagePixels(image) {
   const canvas = document.createElement('canvas');
@@ -520,42 +520,6 @@ async function readMinimap(worker, source, cancelled, markedBox) {
   return { ...(fallback.mapConfirmed ? fallback : tentative ?? fallback), mapVisible: mapVisible || fallback.mapVisible };
 }
 
-function levelBadges(hud, expBox, search) {
-  const h = expBox.y1 - expBox.y0;
-  const from = Math.max(0, Math.floor(search?.y0 ?? expBox.y0 - h * .65));
-  const to = Math.min(hud.height, Math.ceil(search?.y1 ?? expBox.y1 + h * 1.4));
-  const badges = [];
-  // Offset the search by the location of EXP instead of the screen origin.
-  const left = Math.max(0, Math.floor(search?.x0 ?? expBox.x0 - hud.width * .57));
-  const right = Math.max(left, Math.min(hud.width, Math.ceil(search?.x1 ?? expBox.x0 - hud.width * .23)));
-  for (let x = left; x < right; x += 1) {
-    let count = 0, top = to, bottom = from;
-    for (let y = from; y < to; y += 1) {
-      const offset = (y * hud.width + x) * 4;
-      const red = hud.data[offset], green = hud.data[offset + 1], blue = hud.data[offset + 2];
-      if (red < 155 || green < 65 || red < green * 1.22 || blue > green * .83) continue;
-      count += 1;
-      top = Math.min(top, y);
-      bottom = Math.max(bottom, y + 1);
-    }
-    if (count < h * .23) continue;
-    const last = badges.at(-1);
-    if (last && x - last.x1 <= h * .025) {
-      last.x1 = x + 1;
-      last.y0 = Math.min(last.y0, top);
-      last.y1 = Math.max(last.y1, bottom);
-    } else {
-      badges.push({ x0: x, x1: x + 1, y0: top, y1: bottom });
-    }
-  }
-  const digits = badges.filter(box => {
-    const height = box.y1 - box.y0, width = box.x1 - box.x0;
-    return height >= h * .38 && width >= height * .45 && width <= height * 1.3;
-  });
-  if (digits.length > 3 || digits.some((box, i) => i && box.x0 - digits[i - 1].x1 > h * .4)) return [];
-  return digits;
-}
-
 async function readBadgeLevel(worker, source, expBox, cancelled, search) {
   const badges = levelBadges(source, expBox, search);
   if (!badges.length) return undefined;
@@ -608,6 +572,9 @@ async function readHudCrop(worker, source, box, cancelled,
     const separated = expPercent !== undefined || /\d\s*[\[(]/.test(data.text);
     if (requirePair && !separated) continue;
     const previous = readings.get(exp) ?? { count: 0, anchored: false, separated: false };
+    if (digitsOnly && reference.hasLevelBadge && previous.count && readings.size === 1) {
+      return { exp, expPercent: reference.expPercent };
+    }
     readings.set(exp, {
       count: previous.count + 1,
       anchored: previous.anchored || labeled || isolated || separated || digitsOnly,
@@ -650,6 +617,35 @@ function hudAmountBox(source, box) {
 async function readHudRegion(worker, source, box, cancelled, reference, requireLabel = false) {
   const amountBox = hudAmountBox(source, box);
   const full = await readHudCrop(worker, source, box, cancelled, { requireLabel, requirePair: !!amountBox, reference });
+  if (amountBox && reference.hasLevelBadge && (full.expPercent !== undefined || reference.level) && !requireLabel) {
+    // At low EXP a small first digit can merge with the P. Isolate the
+    // amount between the label and the green bracket and require agreement
+    // on two passes, even if the full line looked plausible.
+    const height = box.y1 - box.y0;
+    const x1 = Math.round(amountBox.x1 - height * .11);
+    const span = box.x1 - box.x0;
+    let ink = 0, blank = 0, x0;
+    for (let x = Math.round(box.x0 + span * .18); x < box.x0 + span * .32; x++) {
+      let light = false;
+      for (let y = Math.ceil(box.y0); y < box.y1; y++) {
+        const i = (y * source.width + x) * 4;
+        if (Math.min(source.data[i], source.data[i + 1], source.data[i + 2]) > 120) light = true;
+      }
+      if (light) {
+        ink = blank ? 1 : ink + 1;
+        blank = 0;
+      } else if (ink >= height * .15 && ++blank >= height * .1) {
+        x0 = x;
+        break;
+      }
+    }
+    if (x0 !== undefined && x1 - x0 >= height * .4) {
+      const digits = await readHudCrop(worker, source, { ...box, x0, x1 }, cancelled, {
+        digitsOnly: true, reference: { ...reference, expPercent: full.expPercent }
+      });
+      if (digits.exp !== undefined) return digits;
+    }
+  }
   if (full.exp !== undefined || !amountBox) return full;
   // A separate crop keeps the glyphs of the percentage out of the retry.
   return readHudCrop(worker, source, amountBox, cancelled, {
@@ -664,7 +660,7 @@ async function readCenteredHud(worker, source, cancelled, markedBox) {
   const regions = bottom ?? hudGaugeRegions(source, .73);
   const level = regions ? await readBadgeLevel(worker, source, regions.exp, cancelled, regions.level)
     : markedBox ? await readBottomLevel(worker, source, markedBox, cancelled) : undefined;
-  const reference = { level, fillPercent: regions?.fillPercent, identity: regions?.identity };
+  const reference = { level, fillPercent: regions?.fillPercent, identity: regions?.identity, hasLevelBadge: regions?.hasLevelBadge };
   const automatic = regions ? await readHudRegion(worker, source, regions.exp, cancelled, reference) : {};
   if (!bottom && !markedBox && automatic.exp === undefined) return {};
   if (level === undefined && automatic.exp === undefined) {

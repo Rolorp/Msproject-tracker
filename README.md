@@ -94,6 +94,8 @@ El tracker valida la calle y el mapa con una [copia local de sus nombres](dist/m
 
 Al pulsar **Finalizar** se congela el cronómetro. Si la última captura completa de nivel, EXP y saldo es de hace dos segundos o menos, se usan esos datos. En los demás casos se toma otra lectura con el reloj detenido. Si faltan los mesos, el campo final muestra un aviso y la captura sigue buscando el saldo automáticamente. Abre el inventario o escribe los mesos manualmente. Pulsa **Calcular y guardar** para registrar la sesión o **Cancelar sesión sin guardar** para descartarla. Puedes detener la captura desde la app o el navegador. La autorización de captura se vuelve a pedir al recargar. El OCR se ejecuta en el navegador y el historial guarda los valores confirmados. Las fotos también permiten completar y corregir los campos antes de guardar.
 
+Si falta la EXP al finalizar, el tracker vuelve a mirar la barra hasta dos veces. Las correcciones que escribas a mano tienen prioridad. En una sesión sin perfil vinculado puede aparecer un aviso si el lector añade u omite una letra al final del nombre. Se conserva el nombre inicial. Comprueba los campos antes de guardar. Si se detecta otro personaje, el formulario indica el conflicto para que revises la ventana compartida.
+
 ## Cálculos
 
 La EXP ganada es la diferencia entre la EXP final y la inicial, sumando la EXP requerida por cada nivel superado. La tabla local cubre los requisitos para llegar al nivel 100. El formulario solo pide los requisitos que falten y cada sesión guardada conserva los importes que usó. Las pérdidas de EXP se reflejan en el progreso neto.

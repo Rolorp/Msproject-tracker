@@ -361,20 +361,59 @@ export function minimapHeaderRegions({ data, width, height }) {
     && y1 - y0 <= (x1 - x0) * .15);
 }
 
+export function levelBadges(hud, expBox, search) {
+  const h = expBox.y1 - expBox.y0;
+  const from = Math.max(0, Math.floor(search?.y0 ?? expBox.y0 - h * .65));
+  const to = Math.min(hud.height, Math.ceil(search?.y1 ?? expBox.y1 + h * 1.4));
+  const badges = [];
+  // Offset the search by the location of EXP instead of the screen origin.
+  const left = Math.max(0, Math.floor(search?.x0 ?? expBox.x0 - hud.width * .57));
+  const right = Math.max(left, Math.min(hud.width, Math.ceil(search?.x1 ?? expBox.x0 - hud.width * .23)));
+  for (let x = left; x < right; x += 1) {
+    let count = 0, top = to, bottom = from;
+    for (let y = from; y < to; y += 1) {
+      const offset = (y * hud.width + x) * 4;
+      const red = hud.data[offset], green = hud.data[offset + 1], blue = hud.data[offset + 2];
+      if (red < 155 || green < 65 || red < green * 1.22 || blue > green * .83) continue;
+      count += 1;
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y + 1);
+    }
+    if (count < h * .23) continue;
+    const last = badges.at(-1);
+    if (last && x - last.x1 <= h * .025) {
+      last.x1 = x + 1;
+      last.y0 = Math.min(last.y0, top);
+      last.y1 = Math.max(last.y1, bottom);
+    } else {
+      badges.push({ x0: x, x1: x + 1, y0: top, y1: bottom });
+    }
+  }
+  const digits = badges.filter(box => {
+    const height = box.y1 - box.y0, width = box.x1 - box.x0;
+    return height >= h * .38 && width >= height * .45 && width <= height * 1.3;
+  });
+  if (digits.length > 3 || digits.some((box, i) => i && box.x0 - digits[i - 1].x1 > h * .4)) return [];
+  return digits;
+}
+
 export function hudGaugeRegions({ data, width, height }, startRatio = .87) {
   const tone = (x, y) => {
     const offset = (y * width + x) * 4;
     const r = data[offset], g = data[offset + 1], b = data[offset + 2];
     if (r > 120 && r > g * 1.65 && r > b * 1.65) return 1;
     if (b > 115 && b > r * 1.6 && b > g * 1.22) return 2;
+    // The MP warning flashes pale blue inside a red border.
+    if (b > 140 && b > r + 15 && g > r + 10 && b > g + 2) return 4;
     if (r > 115 && g > 125 && b < Math.min(r, g) * .58 && r > g * .72 && g > r * .78) return 3;
     return 0;
   };
   const minRun = Math.max(5, Math.round(width * .003));
   const start = Math.round(height * startRatio);
-  let fallback;
+  let fallback, centered, badgeMatch;
   for (let y = height - 2; y > start; y -= 2) {
-    const runs = [[], [], [], []];
+    if (badgeMatch && y < badgeMatch.regions.exp.y1) return badgeMatch.regions;
+    const runs = [[], [], [], [], []];
     let kind = 0, left = 0;
     for (let x = 0; x <= width; x += 1) {
       const next = x === width ? 0 : tone(x, y);
@@ -383,8 +422,9 @@ export function hudGaugeRegions({ data, width, height }, startRatio = .87) {
       kind = next;
       left = x;
     }
-    const [, red, blue, yellow] = runs;
-    for (const hp of red) for (const mp of blue) {
+    const [, red, blue, yellow, pale] = runs;
+    const candidates = [...blue, ...pale];
+    for (const hp of red) for (const mp of candidates) {
       const gap = mp.x - hp.x;
       if (gap < Math.max(38, width * .016) || gap > width * .19 || hp.width > gap * 1.06 || mp.width > gap * 1.16 ||
           mp.x + gap * 1.7 > width) continue;
@@ -394,9 +434,10 @@ export function hudGaugeRegions({ data, width, height }, startRatio = .87) {
         while (top > start && tone(x, top - 1) === color) top -= 1;
         return top;
       };
-      const hpTop = firstRow(hp, 1), mpTop = firstRow(mp, 2);
+      const flashing = pale.includes(mp);
+      const hpTop = firstRow(hp, 1), mpTop = firstRow(mp, flashing ? 4 : 2);
       if (Math.abs(hpTop - mpTop) > gap * .033 || y - Math.max(hpTop, mpTop) < gap * .035) continue;
-      const top = Math.min(hpTop, mpTop);
+      const top = flashing ? hpTop : Math.min(hpTop, mpTop);
       const fill = yellow.find(run => run.x >= mp.x + gap * .95 && run.x <= mp.x + gap * 1.13 &&
         run.width >= gap * .07 && run.width <= gap * 1.13 && firstRow(run, 3) >= top - gap * .035);
       const regions = {
@@ -409,11 +450,27 @@ export function hudGaugeRegions({ data, width, height }, startRatio = .87) {
       // The bottom of the yellow gauge has tick marks. A single segment
       // there can look like 8% even when the continuous fill is above 50%.
       // Prefer all three gauges through the middle, ahead of red/blue buttons.
-      if (fill && y - top <= gap * .082) return regions;
-      fallback ??= regions;
+      if (y - top <= gap * .082) {
+        if (fill && !flashing) return regions;
+        // Just after a level-up there may be no measurable yellow fill.
+        // The orange badge beside the character disambiguates HP/MP from
+        // the adjacent red and blue menu buttons even in a moved window.
+        const badges = levelBadges({ data, width, height }, regions.exp, regions.level);
+        if (badges.length) {
+          const center = (badges[0].x0 + badges.at(-1).x1) / 2;
+          const error = Math.abs((hp.x - center) / gap - 1.5);
+          if (error <= .12 && (!badgeMatch || error < badgeMatch.error)) {
+            badgeMatch = { error, regions: { ...regions, hasLevelBadge: true } };
+          }
+        }
+        if (!flashing && (!centered || Math.abs(mp.x - width / 2) < Math.abs(centered.mpX - width / 2))) {
+          centered = { mpX: mp.x, regions };
+        }
+      }
+      if (!flashing) fallback ??= regions;
     }
   }
-  return fallback ?? null;
+  return badgeMatch?.regions ?? centered?.regions ?? fallback ?? null;
 }
 
 function clipRegions(regions, width, height) {

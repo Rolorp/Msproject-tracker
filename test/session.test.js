@@ -1,11 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSession, activeMilliseconds, pauseSession, resumeSession, stopSession, finishSession, recordLiveProgress, freshFinishReading, fillSessionDetails, createMesosCounter } from '../dist/session.js';
+import { createSession, activeMilliseconds, pauseSession, resumeSession, stopSession, finishSession, recordLiveProgress, freshFinishReading, fillSessionDetails, createMesosCounter, matchesCapture } from '../dist/session.js';
 import { estimateNextLevel } from '../dist/experience.js';
 
 const initial = { character: 'Mapler', map: 'Mapa de prueba', level: 30, exp: 200, mesos: 1000 };
 const final = { level: 30, exp: 800, mesos: 2500 };
 const start = () => createSession(initial, 1000, 'test-session');
+
+test('una letra extra al final solo se tolera con nivel y clase compatibles y sin perfil vinculado', () => {
+  const identity = { job: 'Magician', specialization: 'Wizard (Fire/Poison)' };
+  const session = { ...start(), character: 'MaplePilota', ...identity };
+  const reading = { name: 'MaplePilot', level: 30, ...identity };
+  assert.ok(matchesCapture(session, reading));
+  assert.ok(matchesCapture(session, { ...reading, level: 31 }));
+  assert.equal(fillSessionDetails(session, reading), session);
+  for (const change of [{ level: 32 }, { level: undefined }, { job: 'Thief' }, { specialization: '' },
+    { specialization: 'Cleric' }, { name: 'MaplePilots' }, { name: 'MaplePilo' }]) {
+    assert.equal(matchesCapture(session, { ...reading, ...change }), false);
+  }
+  assert.equal(matchesCapture({ ...session, profileId: 'linked' }, reading), false);
+  assert.equal(matchesCapture({ ...session, character: 'Abcde' }, { ...reading, name: 'Abcdef' }), false);
+  assert.equal(matchesCapture({ ...session, character: 'MaplePilot' }, { ...reading, name: 'MaplePilot2' }), false);
+});
 
 test('el tiempo se recupera desde marcas de tiempo y excluye las pausas', () => {
   const session = JSON.parse(JSON.stringify(start()));
