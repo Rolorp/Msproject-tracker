@@ -1,132 +1,132 @@
 # Msproject-tracker
 
-Webapp para registrar sesiones de MapleStory Classic World y calcular EXP y mesos por hora.
+Web app for recording MapleStory Classic World sessions and calculating EXP and mesos per hour.
 
-La app está publicada en [GitHub Pages](https://rolorp.github.io/Msproject-tracker/). Puedes abrirla desde el navegador del celular y utilizar **Tomar foto** dentro del lector de imágenes.
+The app is available on [GitHub Pages](https://rolorp.github.io/Msproject-tracker/). You can open it in a mobile browser and use **Tomar foto** (Take photo) in the image reader. The interface currently uses Spanish. Quoted interface labels below match the app so you can find the controls.
 
-El código fuente se mantiene en `main`. GitHub Pages sirve los archivos compilados de la rama `gh-pages`, incluido el motor OCR y su modelo local.
+Source code lives on `main`. GitHub Pages serves the built files from `gh-pages`, including the OCR engine and its local model.
 
-El objetivo completo incluye perfiles de personaje, planificación legal de SP y comparaciones reproducibles según la metodología de MSHelper. La versión actual incorpora el tracker, los perfiles manuales y la lectura de valores numéricos desde imágenes con revisión.
+The full scope includes character profiles, legal SP planning, and reproducible comparisons following the MSHelper methodology. The current version includes the tracker, manual profiles, and image-based numeric extraction with review.
 
-## Ejecutar
+## Run locally
 
-Requiere Node.js 20 o posterior. Ejecuta `npm ci`, después `npm start` y abre `http://localhost:3000`. Puedes cambiar el puerto con la variable `PORT`.
+Requires Node.js 20 or later. Run `npm ci`, then `npm start`, and open `http://localhost:3000`. Set the `PORT` environment variable to use another port.
 
-El proyecto utiliza HTML, CSS y JavaScript con módulos nativos. `npm start` prepara los archivos locales del lector OCR antes de arrancar el servidor. Para un alojamiento estático, ejecuta `npm ci` y `npm run build` y publica el directorio `dist/` completo, incluido `vendor/`. Los archivos generados de terceros están excluidos del repositorio y se reconstruyen desde las versiones fijadas en `package-lock.json`.
+The project uses HTML, CSS, and JavaScript with native modules. `npm start` prepares the local OCR files before starting the server. For static hosting, run `npm ci` and `npm run build`, then publish the entire `dist/` directory, including `vendor/`. Generated third-party files are excluded from the repository and rebuilt from the versions pinned in `package-lock.json`.
 
-## Primera versión
+## Initial release
 
-- Introducir personaje, mapa, nivel, EXP y mesos iniciales.
-- Iniciar, pausar, reanudar y finalizar el cronómetro.
-- Recuperar el cronómetro tras recargar o cerrar la pestaña mediante las marcas de tiempo guardadas.
-- Introducir los valores finales y guardar los resultados en el historial.
-- Consultar tasas por tiempo activo o por tiempo total, incluidas las pausas.
-- Corregir depósitos, retiros y consumibles del inventario.
-- Exportar el historial completo a CSV.
+- Enter the character, map, level, EXP, and starting mesos.
+- Start, pause, resume, and stop the timer.
+- Recover the timer after reloading or closing the tab using saved timestamps.
+- Enter final values and save the results in history.
+- View rates based on active time or total time, including pauses.
+- Adjust external deposits, withdrawals, and inventory consumables.
+- Export the full history to CSV.
 
-Los datos se guardan en el almacenamiento local del navegador y pertenecen al origen donde se ejecuta la app. Exporta el historial para conservar una copia. El reloj utiliza la hora del dispositivo, que debe mantenerse correcta durante la sesión.
+Data is stored in the browser's local storage for the origin running the app. Export history to keep a backup. The timer uses the device clock, which must stay accurate during the session.
 
-## Perfiles y captura del personaje, v0.4
+## Character profiles and capture, v0.4
 
-Pulsa **Capturar personaje desde una foto** para crear un perfil a partir de una captura general. Muestra la ventana CHARACTER STAT con sus detalles y el inventario, lee la imagen, revisa los datos propuestos y pulsa **Aplicar datos revisados**. Después guarda el personaje. También puedes introducir y editar los datos desde **Perfiles de personaje**.
+Click **Capturar personaje desde una foto** (Capture character from a photo) to create a profile from a full screenshot. Show CHARACTER STAT with its details and the inventory, read the image, review the proposed values, and click **Aplicar datos revisados** (Apply reviewed data). Then save the character. You can also enter and edit data under **Perfiles de personaje** (Character profiles).
 
-Puedes leer primero la ficha y después el inventario. Cada lectura rellena los campos seleccionados del mismo formulario y conserva los demás. Utiliza **Nuevo personaje** cuando quieras comenzar otro perfil.
+You can read the stats first and the inventory afterward. Each read fills the selected fields in the same form and preserves the others. Use **Nuevo personaje** (New character) to start another profile.
 
-Job y especialización se guardan por separado. El selector admite Warrior (Fighter, Page, Spearman), Magician (Wizard Fire/Poison, Wizard Ice/Lightning, Cleric), Bowman (Hunter, Crossbowman) y Thief (Assassin, Bandit), con especialización opcional. Los perfiles anteriores con ambos valores juntos se separan al editarlos. Catálogo acotado solicitado por el usuario, contrastado el 27 de noviembre de 2026 con [NiaDB Classes](https://meowdb.com/msclassic/classes); disponibilidad oficial pendiente de contraste directo con Nexon. No se aplican reglas de SP a partir de este catálogo.
+Job and specialization are stored separately. The selector supports Warrior (Fighter, Page, Spearman), Magician (Wizard Fire/Poison, Wizard Ice/Lightning, Cleric), Bowman (Hunter, Crossbowman), and Thief (Assassin, Bandit), with optional specialization. Older profiles that combined both values are split when edited. This limited catalog was requested by the user and checked against NiaDB on November 27, 2026. Official availability still awaits direct verification with Nexon. The catalog does not apply SP rules. [NiaDB Classes](https://meowdb.com/msclassic/classes)
 
-El perfil conserva nombre, job y especialización, nivel, HP y MP actuales y máximos, EXP absoluta y porcentaje, mesos, Fame, AP libres, los totales de STR, DEX, INT y LUK. Los valores de combate incluyen el rango Attack, Weapon Def., Magic, Magic Def., Accuracy, Evasion, Crit. Rate, Crit. Damage, Speed y Jump. Los campos desconocidos quedan vacíos. Las habilidades y sus SP se registran manualmente.
+Profiles store the name, job, specialization, level, current and maximum HP and MP, absolute EXP and percentage, mesos, Fame, unspent AP, and total STR, DEX, INT, and LUK. Combat values include the Attack range, Weapon Def., Magic, Magic Def., Accuracy, Evasion, Crit. Rate, Crit. Damage, Speed, and Jump. Unknown fields stay empty. Skills and their SP are entered manually.
 
-Selecciona el perfil en **Antes de empezar** para asociarlo a una sesión. Se rellenan nombre, nivel, EXP y mesos registrados. Revisa los valores de inicio y actualiza el perfil si cambió el nivel. La sesión conserva una copia del estado al iniciarla, consultable desde **Perfil usado en esta sesión**, aunque después modifiques el personaje. Esa copia refleja los valores de EXP y mesos usados al iniciar la sesión. El CSV incluye el identificador y la copia del perfil en columnas adicionales.
+Select the profile under **Antes de empezar** (Before starting) to associate it with a session. The saved name, level, EXP, and mesos populate the form. Review the starting values and update the profile if its level changed. The session keeps a snapshot of the profile at its start, accessible under **Perfil usado en esta sesión** (Profile used in this session), even after later character edits. The snapshot reflects the EXP and mesos used to start the session. CSV exports include the profile ID and snapshot in additional columns.
 
-Cada perfil identifica sus datos como manuales y su validación de reglas como pendiente. El formulario comprueba formatos y duplicados. La comprobación de prerrequisitos, caps, disponibilidad y legalidad de SP corresponde a la siguiente etapa. Los SP se registran por avance y los valores desconocidos mantienen ese estado.
+Each profile identifies its data as manual and its rules validation as pending. The form checks formats and duplicates. Prerequisites, caps, availability, and SP legality checks belong to the next stage. SP is recorded by advancement, and unknown values retain that status.
 
-Las sesiones guardadas con v0.1 siguen disponibles, incluidas las que estaban en curso. Los perfiles guardados sin sesiones asociadas permanecen en el navegador. La exportación CSV contiene las copias vinculadas a sesiones completadas.
+Sessions saved with v0.1 remain available, including sessions in progress. Profiles without associated sessions stay in the browser. CSV exports contain snapshots linked to completed sessions.
 
-## Lectura de imágenes
+## Reading images
 
-Pulsa **Leer valores de una imagen** dentro de un perfil o una sesión. Elige una foto o captura PNG, JPG o WebP de hasta 15 MB, pulsa **Leer imagen**, corrige los datos detectados y desmarca los que quieras omitir. Los campos detectados están seleccionados inicialmente. **Campos pendientes de lectura** permite completar los que falten. STR, DEX, INT y LUK tienen un solo campo cada uno: el total mostrado. De `222 (204+18)` se registra 222. Las bases de versiones anteriores se conservan internamente al editar perfiles, pero no aparecen en los formularios ni se reinterpretan como totales. Los campos ya rellenados y no detectados en una foto adicional se muestran como **Datos conservados del formulario**. **Aplicar datos revisados** rellena el formulario, que se guarda con su botón correspondiente. En los formularios de sesión se importan los valores propios del tracker. El botón principal **Capturar personaje desde una foto** importa la ficha completa al perfil.
+Click **Leer valores de una imagen** (Read values from an image) within a profile or session. Choose a PNG, JPG, or WebP photo or screenshot up to 15 MB, click **Leer imagen** (Read image), correct detected values, and deselect fields to omit. Detected fields are selected initially. **Campos pendientes de lectura** (Fields awaiting a read) lets you fill missing values. STR, DEX, INT, and LUK each have one field for the displayed total. For `222 (204+18)`, the stored value is 222. Base values from older versions are preserved internally when editing profiles, but the forms display totals. Fields already populated and absent from an additional photo appear under **Datos conservados del formulario** (Preserved form data). **Aplicar datos revisados** fills the form, which is saved using its own button. Session forms import tracker values. The main character capture button imports the full stats into the profile.
 
-Desde el celular también puedes pulsar **Tomar foto**. El control solicita la cámara trasera mediante la captura nativa del navegador y envía la foto al mismo flujo de previsualización, OCR y revisión. El navegador y el dispositivo determinan la disponibilidad de la cámara y pueden ofrecer un selector de archivos. Cancelar la cámara o el selector conserva la imagen que ya estuvieras revisando. La captura directa queda pendiente de prueba en un celular real.
+On mobile, you can also tap **Tomar foto**. The control requests the rear camera through the browser's native capture flow and sends the photo through the same preview, OCR, and review process. Camera availability depends on the browser and device, which may offer a file picker. Canceling the camera or picker preserves the image already under review. Direct capture still awaits testing on a physical phone.
 
-La lectura utiliza Tesseract.js y su modelo en inglés en el navegador. La imagen, la previsualización y el texto leído se usan durante la revisión y se descartan al cerrar el diálogo. El motor, el worker y el modelo se sirven desde el mismo alojamiento de la app. Los datos que confirmes se guardan con el formulario correspondiente.
+The reader runs Tesseract.js and its English model in the browser. The image, preview, and extracted text are used during review and discarded when the dialog closes. The engine, worker, and model are served from the app's own host. Confirmed data is saved through the corresponding form.
 
-En fotos de monitor, se buscan las filas de color de la ficha y los detalles para aislar sus casillas. La detección exige la estructura completa de filas antes de asociar valores a campos. Se reduce el ruido fino de la foto y cada casilla se lee por separado, con un modo específico para números. El inventario se localiza mediante su icono de moneda y su casilla de saldo. Esto evita mezclar estadísticas con texto del chat o la barra inferior.
+For monitor photos, the reader searches for colored stats and detail rows to isolate their cells. Detection requires the complete row structure before associating values with fields. Fine image noise is reduced, and each cell is read separately using a numeric mode where appropriate. The inventory is located through its coin icon and balance cell, helping keep stats separate from chat and the bottom bar.
 
-Cuando la estructura de las ventanas no se identifica, se utiliza la lectura general. El OCR conserva posiciones de palabras y recompone filas cuando etiquetas y valores aparecen en bloques distintos. Un rango de Attack conserva sus dos extremos. Los atributos guardan únicamente el total mostrado.
+When window structure cannot be identified, the reader uses general OCR. It preserves word positions and reconstructs rows when labels and values appear in separate blocks. An Attack range retains both endpoints. Attributes store the displayed total only.
 
-La EXP absoluta y su porcentaje se guardan por separado. Un porcentaje solo requiere la tabla por nivel para convertirse en EXP absoluta. Los paréntesis y los bonus de los atributos se ignoran al guardar el total. Para HP y MP se conserva la fracción actual/máximo. Los valores ambiguos o contradictorios quedan pendientes de corrección. Puedes revisar y corregir el texto OCR para volver a extraer los datos.
+Absolute EXP and its percentage are stored separately. A percentage alone requires the level table to convert it to absolute EXP. Attribute parentheses and bonuses are ignored when storing the total. HP and MP retain their current/maximum fractions. Ambiguous or conflicting values await correction. You can review and correct OCR text to extract the data again.
 
-Las pruebas incluyen imágenes sintéticas, transcripciones y detección de paneles desplazados o incompletos. Para v0.4.2 se reprodujo la lectura incompleta con la foto de monitor aportada por el usuario y se calibró la lectura por casillas con ese archivo. HP y MP se separan por su barra diagonal y las casillas de AP y mesos se delimitan por su marco para evitar leer los bordes como dígitos. La foto de usuario se conserva fuera del repositorio. La legibilidad, los elementos tapados, los reflejos y la compresión siguen afectando a la lectura y requieren revisar los valores propuestos.
+Tests include synthetic images, transcripts, and shifted or incomplete panel detection. For v0.4.2, the incomplete read was reproduced with the user's monitor photo, and cell extraction was calibrated against it. HP and MP are split at the slash, and AP and mesos cells are bounded by their frames to avoid reading borders as digits. The user's photo stays outside the repository. Legibility, occlusion, reflections, and compression still affect extraction and require reviewing proposed values.
 
-**Leer una zona concreta** permite elegir mesos, especialización o AP libres y marcar con dos toques las esquinas de su texto en la foto. Esa lectura se añade a los campos ya detectados y conserva las correcciones y las selecciones de revisión.
+**Leer una zona concreta** (Read a specific region) lets you choose mesos, specialization, or unspent AP and mark the text's corners with two taps. This read adds to detected fields and preserves corrections and review selections.
 
-El escalado y el contraste de los recortes se calculan por píxel en JavaScript, usando sRGB al decodificar la imagen; no dependen del suavizado de Canvas de Safari o Chrome. Los recortes no reconocidos de mesos y especialización prueban también una variante binaria. La versión del lector y las dimensiones recibidas aparecen junto a la foto.
+Crop scaling and contrast are computed per pixel in JavaScript, with sRGB image decoding. They are independent of Safari or Chrome Canvas smoothing. Unrecognized mesos and specialization crops also try a binary variant. The reader version and received dimensions appear beside the photo.
 
-El saldo se asocia a la etiqueta MESOS de su misma línea, sin tomar cantidades de filas siguientes. La detección por recuadro busca también su etiqueta y exige dos importes completos coincidentes alineados a la derecha. La confianza del motor no se usa como umbral: la tipografía pixelada de una foto puede producir una lectura correcta con confianza baja. La especialización se busca bajo JOB y en la barra inferior sobre el nombre reconocido.
+The balance is associated with the MESOS label on the same line. Box detection also searches for its label and requires two matching complete amounts aligned to the right. Engine confidence is not an acceptance threshold, since pixel fonts in photos can produce correct reads with low confidence. Specialization is searched below JOB and in the bottom bar above the recognized name.
 
-Si no se identifica el saldo por el recuadro del inventario, el lector busca también la etiqueta MESOS y vuelve a leer el importe a su izquierda. Un saldo no reconocido se anuncia como pendiente y puede completarse con otra foto del inventario sin borrar los demás campos aplicados.
+If the inventory box does not yield a balance, the reader also searches for MESOS and rereads the amount to its left. An unrecognized balance is marked pending and can be completed with another inventory photo while preserving applied fields.
 
-Si un recorte falla, la lectura continúa con las otras ventanas. Cuando quedan campos pendientes, una lectura general de toda la imagen completa los huecos aunque ya se hayan detectado paneles. Esta recuperación conserva los valores leídos por ventana y evita que un recorte vacío deje toda la revisión sin datos.
+If a crop fails, extraction continues with the other windows. When fields remain pending, a general read of the full image fills the gaps even if panels were detected. This recovery preserves per-window values and prevents an empty crop from leaving the entire review empty.
 
-## Captura de ventana en el PC
+## Desktop window capture
 
-La auditoría y el plan de corrección de captura, incluida la matriz de pruebas por resolución y modo, se mantienen en [Auditoría y plan de captura](docs/auditoria-y-plan-captura.md).
+The capture audit, correction plan, and test matrix by resolution and mode are maintained in the capture document. [Capture audit and plan](docs/capture-audit-and-plan.md)
 
-En Chrome o Edge de escritorio, pulsa **Compartir ventana** y selecciona MapleStory. Con la barra inferior y el inventario visibles, se rellenan el nivel, la EXP y el saldo detectados. El lector también busca el nombre, job y especialización del personaje. Abre el minimapa superior izquierdo para añadir la ubicación si quieres registrarla. **Leer valores** actualiza los datos detectados. Si falta un dato requerido al pulsar **Iniciar sesión**, el formulario indica cuál puedes completar manualmente.
+In desktop Chrome or Edge, click **Compartir ventana** (Share window) and select MapleStory. With the bottom bar and inventory visible, detected level, EXP, and balance populate the form. The reader also searches for the character's name, job, and specialization. Open the minimap to add the location if desired. **Leer valores** (Read values) refreshes detected data. If a required value is missing when you click **Iniciar sesión** (Start session), the form identifies the field to fill manually.
 
-Durante la sesión se lee el número de EXP de la barra inferior cada pocos segundos. Si una lectura queda pendiente, se conserva el último número de EXP confirmado y su hora de captura. Cuando dos lecturas confirman una subida de nivel, la tasa de EXP se actualiza con los requisitos de la tabla local. La tasa de EXP usa el tiempo activo hasta la última lectura confirmada.
+During a session, the reader checks the bottom bar's EXP number every few seconds. Pending reads preserve the last confirmed number and capture timestamp. When two reads confirm a level-up, the EXP rate updates using the local table requirements. The rate uses active time through the last confirmed read.
 
-**Mesos netos de la sesión** muestra cuánto ha cambiado tu saldo desde el inicio. Con el inventario cerrado, el tracker suma los avisos de recogida del borde derecho. Al leer el inventario, ajusta el acumulado a **saldo actual menos saldo inicial**. Al cerrarlo, continúa sumando desde ahí. Una compra o una venta también cambia tu saldo.
+**Mesos netos de la sesión** (Session net mesos) shows the balance change since the start. With the inventory closed, the tracker sums pickup notices at the right edge. Reading the inventory reconciles the total to **current balance minus starting balance**. Closing it resumes counting from there. Purchases and sales also change the balance.
 
-La etiqueta cambia de **Estimado por avisos** a **Confirmado por inventario** cuando se lee el saldo. Si reabres el inventario en la misma posición, el tracker reconoce la casilla y solicita una lectura. Si lo mueves, la búsqueda por toda la ventana puede tardar unos segundos. Deja el saldo visible hasta que aparezca la confirmación.
+The label changes from **Estimado por avisos** (Estimated from notices) to **Confirmado por inventario** (Confirmed by inventory) when the balance is read. Reopening the inventory in the same position triggers a read of the recognized cell. Moving it can require a few seconds of full-window searching. Keep the balance visible until confirmation appears.
 
-Tras el primer minuto, la tarjeta muestra una sola tasa de mesos por hora, calculada con el neto y el tiempo activo. El resultado final usa el saldo de cierre y admite los ajustes manuales de transferencias y consumibles. Si varios avisos desaparecen entre fotogramas, la siguiente lectura del inventario corrige el recuento. Puedes seleccionar la zona de avisos con **Marcar zonas → Avisos de recogida**.
+After the first minute, the card displays a single mesos-per-hour rate based on net mesos and active time. The final result uses the closing balance and supports manual transfer and consumable adjustments. If notices disappear between frames, the next inventory read corrects the count. Select the notice area using **Marcar zonas → Avisos de recogida** (Mark regions → Pickup notices).
 
-Tras un minuto de tiempo activo, aparecen la EXP/h y la proyección al siguiente nivel, con un formato como «Nivel 47 en ~2 h - EXP necesaria 399.018». La proyección divide la EXP que falta según la tabla local entre la misma EXP/h visible. Se actualiza con lecturas confirmadas y conserva la última estimación durante una pausa o interrupción de la captura. La hora de lectura indica si está desactualizada.
+After one minute of active time, EXP/h and the next-level estimate appear, using a format such as “Nivel 47 en ~2 h - EXP necesaria 399.018” (Level 47 in ~2 h - EXP needed 399,018). The estimate divides remaining EXP from the local table by the displayed EXP/h. It updates with confirmed reads and preserves the last estimate during pauses or capture interruptions. The read timestamp indicates staleness.
 
-En los niveles 1 a 99, la captura puede contrastar la EXP leída con el porcentaje visible y la EXP requerida del nivel. Si la cifra no cuadra, el lector vuelve a intentarlo con otros recortes. El importe que se aplica al formulario siempre proviene de los dígitos de la barra.
+At levels 1 through 99, capture can cross-check extracted EXP against the visible percentage and the level's EXP requirement. If they disagree, the reader retries with other crops. The amount applied to the form always comes from the bar's digits.
 
-**Diagnóstico de captura** muestra por separado si la ventana entrega imagen, si se leyó la EXP de la barra inferior, y si falta el inventario o su importe no se pudo leer. **Leer ahora** vuelve a comprobar las zonas durante una sesión en curso. **Guardar fotograma** descarga como PNG la imagen exacta analizada más recientemente para poder revisarla. Si la detección falla con tu escala de interfaz, **Marcar zonas** permite señalar el número de EXP o la casilla de saldo en el fotograma. El navegador guarda las zonas por resolución de captura y **Restaurar automática** elimina el ajuste seleccionado.
+**Diagnóstico de captura** (Capture diagnostics) reports whether the window delivers an image, whether bottom-bar EXP was read, and whether the inventory is absent or its balance unreadable. **Leer ahora** (Read now) rechecks regions during a session. **Guardar fotograma** (Save frame) downloads the exact most recently analyzed image as a PNG. If detection fails at your interface scale, **Marcar zonas** lets you mark the EXP number or balance cell. The browser stores regions by capture resolution, and **Restaurar automática** (Restore automatic detection) removes the selected override.
 
-El diagnóstico muestra qué datos del personaje siguen pendientes. El lector busca el job, la especialización y el nombre en la barra inferior, y puede conservar los datos encontrados mientras reintenta los demás. Si la lectura automática sigue pendiente, usa **Marcar zonas → Nombre y clase** y selecciona las dos líneas a la izquierda de HP. La captura busca las ventanas visibles en toda la imagen y reintenta una vez si queda pendiente el saldo en una lectura solicitada o el nombre de un minimapa detectado. También puedes marcar el texto del minimapa en **Marcar zonas → Nombre del mapa**. Durante una sesión, pulsa **Leer ahora** para completar los datos del personaje y la ubicación que sigan vacíos.
+Diagnostics identify pending character fields. The reader searches the bottom bar for job, specialization, and name and preserves results while retrying the rest. If automatic extraction remains pending, use **Marcar zonas → Nombre y clase** (Mark regions → Name and class) and select the two lines to the left of HP. Capture searches the entire image for visible windows and retries once if a requested balance or detected minimap name remains pending. You can mark minimap text using **Marcar zonas → Nombre del mapa** (Mark regions → Map name). During a session, use **Leer ahora** to fill missing character and location data.
 
-El tracker valida la calle y el mapa con una [copia local de sus nombres](dist/map-labels.js) de [OSMS Data Explorer (@ohmi)](https://osmsdataexplorer.com/), [CC BY 4.0 para su recopilación](https://osmsdataexplorer.com/data/api/v1/LICENSE). Cuando la calle y el mapa coinciden, descarta los caracteres que preceden al nombre. Para mapas fuera del catálogo, conserva el texto leído. Los nombres del juego pertenecen a Nexon.
+The tracker validates street and map names against a local copy from OSMS Data Explorer (@ohmi), whose compilation is licensed under CC BY 4.0. Matching street and map names discard preceding noise characters. For maps outside the catalog, the reader preserves extracted text. Game names belong to Nexon. [Local names](dist/map-labels.js) · [OSMS Data Explorer](https://osmsdataexplorer.com/) · [Compilation license](https://osmsdataexplorer.com/data/api/v1/LICENSE)
 
-El 12 de diciembre de 2026 se revisaron las referencias del tracker. La edición de OSMS del 9 de diciembre contiene 396 registros de mapas y 377 combinaciones únicas de calle y nombre. Añade 18 combinaciones a la copia anterior. Su catálogo de habilidades incluye las cuatro ramas jugables y las diez especializaciones de segundo avance que usa el tracker. Los 99 requisitos de EXP locales coinciden con la tabla publicada por msxp, que todavía identifica el cliente del 17 de noviembre como su fuente. [Metadatos de OSMS](https://osmsdataexplorer.com/data/api/v1/meta.json) · [Clases por habilidad](https://osmsdataexplorer.com/data/api/v1/skills.json) · [Tabla de EXP](https://msxp.pages.dev/exp-table)
+Tracker references were reviewed on December 12, 2026. The December 9 OSMS edition contains 396 map records and 377 unique street/name combinations, adding 18 combinations to the previous copy. Its skill catalog includes the four playable branches and ten second-job specializations used by the tracker. All 99 local EXP requirements match the msxp table, which still cites the November 17 client as its source. [OSMS metadata](https://osmsdataexplorer.com/data/api/v1/meta.json) · [Skill classes](https://osmsdataexplorer.com/data/api/v1/skills.json) · [EXP table](https://msxp.pages.dev/exp-table)
 
-Al pulsar **Finalizar** se congela el cronómetro. Si la última captura completa de nivel, EXP y saldo es de hace dos segundos o menos, se usan esos datos. En los demás casos se toma otra lectura con el reloj detenido. Si faltan los mesos, el campo final muestra un aviso y la captura sigue buscando el saldo automáticamente. Abre el inventario o escribe los mesos manualmente. Pulsa **Calcular y guardar** para registrar la sesión o **Cancelar sesión sin guardar** para descartarla. Puedes detener la captura desde la app o el navegador. La autorización de captura se vuelve a pedir al recargar. El OCR se ejecuta en el navegador y el historial guarda los valores confirmados. Las fotos también permiten completar y corregir los campos antes de guardar.
+Clicking **Finalizar** (Finish) freezes the timer. A complete level, EXP, and balance capture up to two seconds old is reused. Otherwise, another read runs with the timer stopped. If mesos are missing, the final field displays a prompt and capture continues searching automatically. Open the inventory or enter mesos manually. Click **Calcular y guardar** (Calculate and save) to record the session or **Cancelar sesión sin guardar** (Cancel session without saving) to discard it. Capture can be stopped in the app or browser. Reloading requests capture permission again. OCR runs in the browser, and history stores confirmed values. Photos can also complete or correct fields before saving.
 
-Si falta la EXP al finalizar, el tracker vuelve a mirar la barra hasta dos veces. Las correcciones que escribas a mano tienen prioridad. En una sesión sin perfil vinculado puede aparecer un aviso si el lector añade u omite una letra al final del nombre. Se conserva el nombre inicial. Comprueba los campos antes de guardar. Si se detecta otro personaje, el formulario indica el conflicto para que revises la ventana compartida.
+If EXP is missing at the end, the tracker retries the bar up to twice. Manual corrections take priority. Sessions without a linked profile may show a warning if the reader adds or omits a trailing letter in the name. The starting name is preserved. Check the fields before saving. Detecting another character reports a conflict so you can review the shared window.
 
-## Cálculos
+## Calculations
 
-La EXP ganada es la diferencia entre la EXP final y la inicial, sumando la EXP requerida por cada nivel superado. La tabla local cubre los requisitos para llegar al nivel 100. El formulario solo pide los requisitos que falten y cada sesión guardada conserva los importes que usó. Las pérdidas de EXP se reflejan en el progreso neto.
+EXP gained is final EXP minus initial EXP, plus the required EXP for each completed level. The local table covers requirements through level 100. The form requests missing requirements, and each saved session retains the amounts it used. EXP losses count toward net progress.
 
-La tabla se guarda en [dist/classic-world-exp.js](dist/classic-world-exp.js), con un requisito por línea para poder comparar parches en Git. Cada entrada corresponde a la EXP necesaria para pasar del nivel indicado al siguiente. Las 99 transiciones del cliente de Classic World del 17 de noviembre de 2026 se verificaron el 28 de noviembre de 2026 (UTC) contra la revisión de msxp del día 27. [Tabla de msxp](https://msxp.pages.dev/exp-table) · [Lecturas documentadas por MapleClassic Wiki](https://mapleclassic.wiki/wiki/EXP).
+The table stores one requirement per line to support patch comparisons in Git. Each entry is the EXP needed to advance from the indicated level to the next. The 99 transitions from the November 17, 2026 Classic World client were checked on November 28, 2026 (UTC) against the November 27 msxp revision. [Local table](dist/classic-world-exp.js) · [msxp table](https://msxp.pages.dev/exp-table) · [Readings documented by MapleClassic Wiki](https://mapleclassic.wiki/wiki/EXP)
 
-Para verificar la curva de esa versión, los niveles 1–5 tienen valores fijos. Del 6 al 50, la fórmula es `b × (b + 19)`, donde `b` es la parte entera de `nivel² / 3`. Del 51 al 89 se multiplica el requisito anterior por `1,0548`, y del 90 al 99 por `2,1`. En ambos tramos se descartan los decimales en cada paso. Cuando un parche cambie la curva, actualiza los valores afectados y la referencia en el archivo.
+To verify that version's curve, levels 1–5 have fixed values. For levels 6–50, the formula is `b × (b + 19)`, where `b` is the integer part of `level² / 3`. For levels 51–89, multiply the previous requirement by `1.0548`, and for levels 90–99 by `2.1`. Both ranges discard fractional parts at every step. When a patch changes the curve, update the affected values and the reference in the file.
 
-Los mesos netos se calculan como saldo final menos saldo inicial, menos depósitos externos, más retiros externos, menos el coste de consumibles del inventario usados en la sesión. Las compras pagadas durante la sesión ya reducen el saldo, por lo que se contabilizan una sola vez. El resultado mide el cambio neto de saldo ajustado, con las ventas cobradas durante ese periodo. Los objetos pendientes de vender quedan fuera de ese cálculo.
+Net mesos equal final balance minus starting balance, minus external deposits, plus external withdrawals, minus the cost of inventory consumables used during the session. Purchases paid during the session already reduce the balance and are counted once. The result measures the adjusted net balance change, including sales collected during that period. Items awaiting sale are outside this calculation.
 
-Cada tasa por hora equivale a la ganancia multiplicada por 3 600 000 y dividida entre la duración en milisegundos. El historial muestra las tasas por tiempo activo. El detalle permite elegir tiempo total.
+Each hourly rate equals the gain multiplied by 3,600,000 and divided by duration in milliseconds. History shows active-time rates. The detail view also offers total time.
 
-## Verificación
+## Verification
 
-Ejecuta `npm test` para verificar el cronómetro, los cálculos de EXP y mesos, los perfiles, la compatibilidad del almacenamiento, el servidor estático y la extracción OCR. La prueba del motor usa el modelo local y una imagen sintética de etiquetas numéricas. Ejecuta `npm run check` para comprobar la sintaxis. Los datos de personajes de las pruebas son sintéticos.
+Run `npm test` to check the timer, EXP and mesos calculations, profiles, storage compatibility, static server, and OCR extraction. The engine test uses the local model and a synthetic numeric-label image. Run `npm run check` for syntax validation. Test character data is synthetic.
 
 ## Roadmap
 
-1. Tracker de sesiones y exportación CSV, implementados en v0.1.
-2. Perfiles manuales y copia del personaje al iniciar cada sesión, implementados en v0.2.
-3. Planificador de SP desde cero o desde un personaje existente. Primera rama con datos verificados por parche, SP invertidos conservados y rutas legales. Ampliación progresiva a las demás clases verificadas.
-4. Tabla de EXP de Classic World con fuente, parche y revisión documentados, implementada en v0.8.6. Pendientes la edición del historial, la comparación por mapas y la recuperación de copias exportadas.
-5. Comparador de builds según objetivos elegidos, con alternativas, interacciones entre habilidades y cálculos reproducibles. Simulaciones de enemigos concretos cuando los modelos estén contrastados. Vinculación con sesiones observadas.
-6. Seguimiento de fuentes y cambios de parche para revisar perfiles, catálogos y resultados afectados. Catálogos comunitarios y mediciones identificados por procedencia y grado de verificación.
-7. Lectura de imágenes y revisión numérica, implementadas en v0.3. Pendientes la calibración con capturas reales y la sincronización entre dispositivos.
-8. Rediseño del frontend, pendiente para una etapa posterior por decisión del usuario.
+1. Session tracker and CSV export, implemented in v0.1.
+2. Manual profiles and a character snapshot when starting each session, implemented in v0.2.
+3. SP planner from scratch or from an existing character. Start with one branch using patch-verified data, preserve invested SP, and produce legal routes. Expand to other verified classes progressively.
+4. Classic World EXP table with documented source, patch, and revision, implemented in v0.8.6. History editing, map comparisons, and restoring exported backups remain pending.
+5. Build comparison based on selected goals, including alternatives, skill interactions, and reproducible calculations. Simulate specific enemies once models are verified. Link comparisons to observed sessions.
+6. Track sources and patch changes to review affected profiles, catalogs, and results. Identify community catalogs and measurements by provenance and verification status.
+7. Image reading and numeric review, implemented in v0.3. Calibration against real screenshots and cross-device synchronization remain pending.
+8. Frontend redesign, deferred to a later stage by user decision.
 
-La lectura de objetos equipados, sus estadísticas base, las sugerencias de armas y la simulación de scrolls quedan para desarrollo posterior. La captura básica utiliza los valores de CHARACTER STAT y del inventario.
+Equipped item reading, base equipment stats, weapon suggestions, and scroll simulation are deferred. Basic capture uses CHARACTER STAT and inventory values.
 
-La incorporación de datos externos se hará por fuente y versión. El tracker inicial utiliza valores introducidos por el usuario. Para integrar catálogos o consultas automáticas a NiaDB se requiere la autorización descrita en su [política de reutilización](https://meowdb.com/reuse).
+External data will be incorporated by source and version. The initial tracker uses user-entered values. Integrating catalogs or automated NiaDB queries requires the authorization described in its reuse policy. [NiaDB reuse policy](https://meowdb.com/reuse)
 
-El lector utiliza [Tesseract.js](https://github.com/naptha/tesseract.js), bajo Apache-2.0, y el paquete [@tesseract.js-data/eng](https://www.npmjs.com/package/@tesseract.js-data/eng). La preparación conserva los avisos de licencia disponibles junto a los archivos generados.
+The reader uses Tesseract.js under Apache-2.0 and the English data package. Preparation preserves available license notices alongside generated files. [Tesseract.js](https://github.com/naptha/tesseract.js) · [@tesseract.js-data/eng](https://www.npmjs.com/package/@tesseract.js-data/eng)
