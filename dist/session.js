@@ -1,5 +1,5 @@
-import { profileClass, validClass } from './jobs.js?v=0.9.9';
-import { experienceToNext, knownExperienceBetween, canKeepLevel } from './experience.js?v=0.9.9';
+import { profileClass, validClass } from './jobs.js?v=0.10.0';
+import { experienceToNext, knownExperienceBetween, canKeepLevel } from './experience.js?v=0.10.0';
 
 export const MAX_LEVELS_PER_SESSION = 200;
 

@@ -1,8 +1,8 @@
-import { extractValues, OCR_FIELDS } from './ocr-parser.js?v=0.9.9';
-import { recognizeCharacterImage, recognizeSelectedRegion } from './ocr-image.js?v=0.9.9';
-import { JOBS, validClass } from './jobs.js?v=0.9.9';
-import { reviewGroup } from './ocr-review.js?v=0.9.9';
-import { createOcrWorker } from './ocr-worker.js?v=0.9.9';
+import { extractValues, OCR_FIELDS } from './ocr-parser.js?v=0.10.0';
+import { recognizeCharacterImage, recognizeSelectedRegion } from './ocr-image.js?v=0.10.0';
+import { JOBS, validClass } from './jobs.js?v=0.10.0';
+import { reviewGroup } from './ocr-review.js?v=0.10.0';
+import { createOcrWorker } from './ocr-worker.js?v=0.10.0';
 
 export function setupImageImport(applySessionValues) {
   const dialog = document.getElementById('ocr-dialog');
