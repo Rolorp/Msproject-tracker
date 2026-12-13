@@ -1,10 +1,10 @@
-import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryLabelRegions, inventoryFooterRegions, hudGaugeRegions, levelBadges, hudIdentityBox, hudLevelBox, minimapLocationBands, minimapHeaderRegions } from './ocr-panels.js?v=0.10.0';
-import { extractValues, layoutText, OCR_FIELDS, parseHudExp, parseJoinedHudExp } from './ocr-parser.js?v=0.10.0';
-import { extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, hudExperienceFits, mergeReadings } from './ocr-evidence.js?v=0.10.0';
-import { balanceDigits, resizePixels, panelPixels, trimBalanceBorders } from './ocr-pixels.js?v=0.10.0';
-import { parseClass, parseOcrClass } from './jobs.js?v=0.10.0';
-import { canKeepLevel } from './experience.js?v=0.10.0';
-import { canonicalMapLabel } from './map-catalog.js?v=0.10.0';
+import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryLabelRegions, inventoryFooterRegions, hudGaugeRegions, levelBadges, hudIdentityBox, hudLevelBox, minimapLocationBands, minimapHeaderRegions } from './ocr-panels.js?v=0.10.1';
+import { extractValues, layoutText, OCR_FIELDS, parseHudExp, parseJoinedHudExp } from './ocr-parser.js?v=0.10.1';
+import { extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, hudExperienceFits, mergeReadings } from './ocr-evidence.js?v=0.10.1';
+import { balanceDigits, minimapNumeral, resizePixels, panelPixels, trimBalanceBorders } from './ocr-pixels.js?v=0.10.1';
+import { parseClass, parseOcrClass } from './jobs.js?v=0.10.1';
+import { canKeepLevel } from './experience.js?v=0.10.1';
+import { canonicalMapLabel } from './map-catalog.js?v=0.10.1';
 
 function imagePixels(image) {
   const canvas = document.createElement('canvas');
@@ -346,6 +346,7 @@ async function readMapLabel(worker, source, box, cancelled, requireTwoLines = fa
   const blackPoint = shades[Math.floor(shades.length / 2)] ?? 0;
   await worker.setParameters({ tessedit_pageseg_mode: '6', tessedit_char_whitelist: '' });
   let fallback;
+  let numeral;
   const wider = { ...box, x0: Math.max(0, box.x0 - (box.y1 - box.y0) * .18) };
   for (const [bounds, options] of [
     [box, { invert: true, whiteText: true, blackPoint }],
@@ -353,8 +354,15 @@ async function readMapLabel(worker, source, box, cancelled, requireTwoLines = fa
     [box, { binary: true, height: 112 }]
   ]) {
     if (cancelled()) return undefined;
-    const { data } = await worker.recognize(panelImage(source, bounds, options));
+    const pixels = panelPixels(source, bounds, options);
+    if (options.blackPoint !== undefined) numeral = minimapNumeral(pixels);
+    const { data } = await worker.recognize(pixelCanvas(pixels));
     const names = mapNames(data.text);
+    // A lower-contrast retry can drop a stroke. Keep the visual evidence
+    // from the original band, and still require the full catalog match.
+    if (numeral && names.length) {
+      names[names.length - 1] = names.at(-1).replace(/\s+[Iil|\[\]]{1,3}$/, ' ' + numeral);
+    }
     const canonical = canonicalMapLabel(names);
     if (canonical && (!requireTwoLines || names.length >= 2 || canonical.includes(' · '))) {
       return { map: canonical.slice(0, 100), mapConfirmed: true };
@@ -452,7 +460,7 @@ function hasMinimapIcon(source, header, band) {
   return total > 0 && dark / total >= .12 && light / total >= .07;
 }
 
-async function readMinimap(worker, source, cancelled, markedBox) {
+export async function readMinimap(worker, source, cancelled, markedBox) {
   if (cancelled()) return {};
   // A catalog match on the visible street and map identifies even a title
   // hidden by the cursor. Never accept arbitrary scene text from this scan.
@@ -821,11 +829,11 @@ export function isWalletVisible(source, box) {
   return sampled > 0 && pale / sampled >= .65 && blue / sampled >= .25;
 }
 
-async function readFrameBalance(worker, source, getAnalysis, cancelled, { marked, previous, extended, scanLabels, cachedOnly = false }) {
+async function readFrameBalance(worker, source, getAnalysis, cancelled, { marked, previous, extended, scanLabels, cachedOnly = false, beforeSceneScan }) {
   const candidates = [];
   let inventory = 'missing';
   let balanceSource;
-  const startedAt = performance.now();
+  let startedAt = performance.now();
   const result = (mesos, balanceBox) => ({ mesos, balanceBox, inventory, balanceSource,
     balanceAttempts: candidates.length, balanceMs: Math.round(performance.now() - startedAt) });
 
@@ -893,6 +901,13 @@ async function readFrameBalance(worker, source, getAnalysis, cancelled, { marked
     }
   }
   if (scanLabels && !cancelled()) {
+    // Let pending fields publish before the expensive full-frame fallback.
+    if (beforeSceneScan) {
+      const pausedAt = performance.now();
+      await beforeSceneScan();
+      startedAt += performance.now() - pausedAt;
+      if (cancelled()) return result();
+    }
     const prepared = prepareImage(source);
     try {
       await worker.setParameters({ tessedit_pageseg_mode: '11', tessedit_char_whitelist: '' });
@@ -954,6 +969,17 @@ export async function recognizeSessionFrame(worker, source, cancelled, readDetai
   let map;
   let mapVisible;
   let mapConfirmed;
+  let mapAttempted = false;
+  async function readLocation() {
+    if (!readMap || mapAttempted || cancelled()) return;
+    mapAttempted = true;
+    try {
+      ({ map, mapVisible, mapConfirmed } = await readMinimap(worker, source, cancelled, zones.map));
+      if (map) publishPartial();
+    } catch {
+      // The map is optional.
+    }
+  }
   function values() {
     const stats = extractValues(lines.join('\n')).values;
     const parsedJob = job.job || hudIdentity.job || undefined;
@@ -998,7 +1024,8 @@ export async function recognizeSessionFrame(worker, source, cancelled, readDetai
   };
   if (balance.mesos === undefined) {
     balance = await readFrameBalance(worker, source, getAnalysis, cancelled, {
-      marked: zones.mesos, previous: checkCached ? undefined : previousBalanceBox, extended: searchInventory || checkCached, scanLabels: scanInventoryLabels
+      marked: zones.mesos, previous: checkCached ? undefined : previousBalanceBox, extended: searchInventory || checkCached,
+      scanLabels: scanInventoryLabels, beforeSceneScan: readMap ? readLocation : undefined
     });
     if (balance.mesos !== undefined) publishPartial();
   }
@@ -1042,14 +1069,7 @@ export async function recognizeSessionFrame(worker, source, cancelled, readDetai
     }
     publishPartial();
   }
-  if (readMap && !cancelled()) {
-    try {
-      ({ map, mapVisible, mapConfirmed } = await readMinimap(worker, source, cancelled, zones.map));
-      if (map) publishPartial();
-    } catch {
-      // The map is optional.
-    }
-  }
+  await readLocation();
   if (cancelled()) return null;
   return values();
 }

@@ -13,7 +13,8 @@ export async function createOcrWorker(logger) {
       corePath: new URL('./vendor/core/', import.meta.url).href,
       langPath: new URL('./vendor/lang/', import.meta.url).href,
       workerBlobURL: false,
-      logger,
+      // Supplying undefined would replace Tesseract's default progress handler.
+      ...(logger && { logger }),
       errorHandler: fail
     }).then(worker => {
       clearTimeout(timeout);
