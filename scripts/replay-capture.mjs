@@ -246,13 +246,13 @@ try {
     if (response.error) request.reject(new Error(response.error.message));
     else request.resolve(response.result);
   });
-  async function evaluate(expression) {
+  async function evaluate(expression, userGesture = false) {
     if (socket.readyState !== WebSocket.OPEN) throw new Error('Chromium closed the test connection.');
     const requestId = ++id;
     const response = await new Promise((resolve, reject) => {
       requests.set(requestId, { resolve, reject });
       socket.send(JSON.stringify({ id: requestId, method: 'Runtime.evaluate',
-        params: { expression, returnByValue: true, awaitPromise: true } }));
+        params: { expression, returnByValue: true, awaitPromise: true, userGesture } }));
     });
     if (response.exceptionDetails) throw new Error(response.exceptionDetails.exception?.description || response.exceptionDetails.text);
     return response.result.value;
@@ -297,6 +297,9 @@ async function runSyntheticReplay(evaluate) {
     captured.mapConfirmed = document.getElementById('capture-map-state').dataset.ready === 'true';
     return captured;
   })()`);
+  const overlay = process.argv.includes('--overlay');
+  const pip = 'window.documentPictureInPicture.window';
+  const field = id => `${pip}?.document.getElementById("${id}")?.textContent`;
   const resolutions = [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160]];
   const requestedWidths = process.argv.slice(2).filter(argument => /^\d+$/.test(argument));
   for (const [width, height] of resolutions) {
@@ -331,6 +334,10 @@ async function runSyntheticReplay(evaluate) {
           if (windowed) await evaluate('document.getElementById("start-form").elements.character.value += "a"');
           await evaluate('document.getElementById("start-form").requestSubmit()');
           await waitFor(() => evaluate('document.getElementById("status").textContent === "En curso"'), 'session start');
+          if (overlay) {
+            await evaluate('document.getElementById("overlay-toggle").click()', true);
+            await waitFor(() => evaluate(`${field('exp')} === "—"`), 'overlay warm-up');
+          }
           await draw({ ...mode, notices: [] });
           await delay(500);
           if (slow) await evaluate('window.setReplayFrameInterval(0)');
@@ -361,6 +368,7 @@ async function runSyntheticReplay(evaluate) {
           const net = 'document.getElementById("screen-pickups").textContent';
           await waitFor(() => evaluate(`${net}.replaceAll('.', '').startsWith('1159')`), 'inventory balance reconciles net mesos');
           await waitFor(() => evaluate('!document.getElementById("screen-read").disabled'), 'inventory read complete');
+          if (overlay) assert.match(await evaluate(field('source')), /Inventario/);
           await draw({ ...mode, expGain: true, notices: [] });
           await delay(300);
           await click('screen-read');
@@ -386,10 +394,16 @@ async function runSyntheticReplay(evaluate) {
             })()`);
             await waitFor(() => evaluate(`${net}.replaceAll('.', '') === '1163 · 34890 mesos/h'`), 'rate at two active minutes');
             assert.equal(await evaluate('document.getElementById("screen-live").textContent.split("mesos/h").length - 1'), 1);
+            if (overlay) {
+              assert.equal(await evaluate(field('mesos')), '34.890');
+              assert.ok(await evaluate(`document.getElementById("screen-exp").textContent.endsWith(${field('exp')} + " EXP/h")`));
+              assert.ok(await evaluate(`document.getElementById("screen-exp-projection").textContent.startsWith(${field('goal')})`));
+            }
           }
           await click('stop');
           const finish = 'document.getElementById("finish-form")';
           await waitFor(() => evaluate(`!${finish}.hidden && ${finish}.elements.mesos.value === ''`), 'final balance pending');
+          if (overlay) await waitFor(() => evaluate(`!${pip}`), 'overlay closed on finish');
           const balance = windowed ? '175,533' : '0';
           await draw({ ...mode, walletX: 977, amount: balance, expGain: true });
           await waitFor(() => evaluate(`${finish}.elements.mesos.value === '${balance.replace(',', '')}' && ${finish}.elements.exp.value === '85921'`),
