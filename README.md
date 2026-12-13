@@ -6,7 +6,9 @@ The app is available on [GitHub Pages](https://rolorp.github.io/Msproject-tracke
 
 Source code lives on `main`. GitHub Pages serves the built files from `gh-pages`, including the OCR engine and its local model.
 
-The full scope includes character profiles, legal SP planning, and reproducible comparisons following the MSHelper methodology. The current version includes the tracker, manual profiles, and image-based numeric extraction with review.
+[Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Contributing and releases](CONTRIBUTING.md)
+
+The tracker supports character profiles, photo import, live screen capture and a compact session overlay. The roadmap includes SP planning and reproducible build comparisons following the MSHelper methodology.
 
 ## Run locally
 
@@ -126,23 +128,11 @@ Run `npm test` to check the timer, EXP and mesos calculations, profiles, storage
 
 ## Roadmap
 
-1. Session tracker and CSV export, implemented in v0.1.
-2. Manual profiles and a character snapshot when starting each session, implemented in v0.2.
-3. SP planner from scratch or from an existing character. Start with one branch using patch-verified data, preserve invested SP, and produce legal routes. Expand to other verified classes progressively.
-4. Classic World EXP table with documented source, patch, and revision, implemented in v0.8.6. History editing and restoring exported backups remain pending.
-5. Build comparison based on selected goals, including alternatives, skill interactions, and reproducible calculations. Simulate specific enemies once models are verified. Link comparisons to observed sessions.
-6. Track sources and patch changes to review affected profiles, catalogs, and results. Identify community catalogs and measurements by provenance and verification status.
-7. Image reading and numeric review, implemented in v0.3. Calibration against real screenshots and cross-device synchronization remain pending.
-8. Frontend redesign, deferred to a later stage by user decision. Use large primary metrics, consistent typography, and expandable history rows with charts and capture details.
-9. Compact live session overlay in a floating browser window. Show EXP per hour, a single mesos-per-hour rate, estimated time to the next level, a thin progress bar, and a short capture status. Use the existing one-minute active-time threshold for rates and projections. Indicate whether the mesos figure is estimated from pickup notices or confirmed by inventory, and show when it was last read. Reuse tracker data from user-authorized screen capture and local OCR. Start testing in windowed and borderless modes. Nexon's policy on this use in Classic World remains unconfirmed. A streaming card is a later addition.
-10. Session chart and history by map. Record each map visit and show EXP gained per minute, an average reference line, and markers for pauses and map changes. Compare visits using the same active-time rules and exclude transition intervals from map rates.
-11. Capture diagnostics preview. Add a thumbnail of the shared window and show the exact EXP or inventory balance crop when a read fails. Show the latest confirmed reading time so stale values are easy to spot.
-12. Quickslot potion costs. Start with manual potion assignment and editable unit prices. Then track quantities used and restocked and show estimated consumable costs in session details.
+See [priorities and open work](ROADMAP.md) for planned features and [version history](CHANGELOG.md) for changes already available.
 
-Monster and spawn details and a market index are deferred. [maplestory.watch](https://maplestory.watch/) · [Maple Track](https://github.com/dwlim/maple-exp-tracker)
+## Technical documentation
 
-Equipped item reading, base equipment stats, weapon suggestions, and scroll simulation are deferred. Basic capture uses CHARACTER STAT and inventory values.
-
-External data will be incorporated by source and version. The initial tracker uses user-entered values. Integrating catalogs or automated NiaDB queries requires the authorization described in its reuse policy. [NiaDB reuse policy](https://meowdb.com/reuse)
-
-The reader uses Tesseract.js under Apache-2.0 and the English data package. Preparation preserves available license notices alongside generated files. [Tesseract.js](https://github.com/naptha/tesseract.js) · [@tesseract.js-data/eng](https://www.npmjs.com/package/@tesseract.js-data/eng)
+- [Architecture](docs/architecture.md) explains how capture, session state and the overlay interact.
+- [Testing](docs/testing.md) covers checks, local replays and device testing.
+- [Data sources](docs/data-sources.md) tracks patch versions, attribution and minimap reference coverage.
+- [Capture audit and plan](docs/capture-audit-and-plan.md) records incidents, fixes and reproduction steps.

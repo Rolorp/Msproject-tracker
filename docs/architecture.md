@@ -1,0 +1,29 @@
+# Tracker architecture
+
+[Documentation index](../README.md#technical-documentation) · [Verification](testing.md) · [Data sources](data-sources.md)
+
+The tracker runs in the browser. The source branch contains the application in [dist](../dist). The [build step](../scripts/prepare-ocr.mjs) prepares local OCR assets. GitHub Pages serves the published copy from `gh-pages`. The [local server](../server.mjs) supports development.
+
+## Where a session value comes from
+
+| Stage | Owner | Responsibility |
+| --- | --- | --- |
+| Input | [Application](../dist/app.js) and [image import](../dist/ocr.js) | Accept manual values, review photo results and apply session readings. |
+| Screen capture | [Screen capture](../dist/screen-capture.js) and [zones](../dist/screen-zones.js) | Request a shared window, schedule reads, manage calibration and keep capture timestamps. |
+| Recognition | [Panels](../dist/ocr-panels.js), [image reader](../dist/ocr-image.js) and [worker](../dist/ocr-worker.js) | Find regions, interpret local OCR and return evidence for individual fields. |
+| Pickup estimates | [Pickup capture](../dist/pickup-capture.js), [notices](../dist/pickup-notices.js) and [log](../dist/pickup-log.js) | Follow the scrolling notice stack, handle repeated frames and track uncertain reads. |
+| Session rules | [Session](../dist/session.js) and [experience](../dist/experience.js) | Track active time, validate progress and closing values, calculate gains and saved results. |
+| Presentation | [Live metrics](../dist/live-metrics.js) and [overlay](../dist/session-overlay.js) | Share one display snapshot between the main panel and floating view. |
+| Persistence | [Application](../dist/app.js), [profiles](../dist/profile.js) and [state](../dist/state.js) | Restore and persist the current session, profiles and saved history. |
+
+## Behavior to preserve
+
+- **Time and EXP.** Pauses exclude time from the active clock. Rates appear after one active minute. The projection uses the displayed EXP/h and [local level requirements](../dist/classic-world-exp.js). A failed read retains the previous value and its original timestamp.
+- **Mesos.** The latest verified balance minus the starting balance replaces the live estimate. Only subsequent pickups should increase it. The final calculation can include explicit transfers and consumable adjustments. See [calculations](../README.md#calculations).
+- **Map.** The reader locates the minimap visually, reads its header and compares the text with the [local catalog](../dist/map-catalog.js). The layout comparison in the [roadmap](../ROADMAP.md#hybrid-map-recognition) is a proposal. Location remains optional.
+- **Finish.** Stop the timer first. A complete capture up to two seconds old can populate the form immediately. Otherwise request a fresh read and allow missing fields to be supplied manually. An unavailable inventory must not restart the clock.
+- **Overlay.** The main tab owns the session and capture. The floating view receives display values only. Closing the overlay leaves the session running.
+
+## Storage and recovery
+
+The browser stores tracker state under `msproject-tracker.v1` in local storage for the current origin and browser profile. A local test server and GitHub Pages have separate histories. CSV export provides a copy of session results. Restoring a Git tag recovers application files only. See [release and recovery instructions](../CONTRIBUTING.md).

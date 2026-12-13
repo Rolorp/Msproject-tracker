@@ -2,6 +2,13 @@
 
 Use English for repository documentation, new branch names, commit messages, pull requests, and issues. The application interface currently uses Spanish. Preserve literal interface text in test assertions and documented control labels so they match the app.
 
+## Track work
+
+- Keep product priorities and remaining scope in the [roadmap](ROADMAP.md). Use a GitHub issue for a specific bug or feature, with reproduction steps or acceptance criteria. Link the issue from its pull request.
+- Document design decisions and repeatable tests in the relevant [technical guide](README.md#technical-documentation). Keep personal recordings and screenshots out of public reports.
+- Include user-visible changes under [Unreleased](CHANGELOG.md#unreleased) in the implementation PR. Link the issue or PR and update the roadmap when the status changes. Keep proposals in the roadmap until implemented.
+- When preparing a release, move the accumulated entries under its version and date, leave an empty Unreleased section and verify the corresponding source and Pages tags after publication.
+
 ## Test a change
 
 1. Start from an up-to-date `main` and create a short-lived branch for a specific change, such as `fix/mesos-reading`.

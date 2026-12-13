@@ -1,0 +1,45 @@
+# Testing the tracker
+
+[Architecture](architecture.md) · [Capture incidents and replay evidence](capture-audit-and-plan.md) · [Release workflow](../CONTRIBUTING.md)
+
+## Standard checks
+
+Run these commands from the repository root with Node.js 22 to match [pull request CI](../.github/workflows/tests.yml).
+
+```sh
+npm ci
+npm run check
+npm run build
+npm test
+```
+
+For documentation changes, also run `git diff --check`, inspect relative links and compare the changed file list with the intended scope. Verify version claims against `git log -- package.json` and the release tags.
+
+## Capture changes
+
+After the build, run the [replay script](../scripts/replay-capture.mjs) in Chromium. Set `CHROME_PATH` when the executable is outside `/usr/bin/chromium`. The overlay run requires Document Picture-in-Picture support.
+
+```sh
+node scripts/replay-capture.mjs --slow
+node scripts/replay-capture.mjs --slow --overlay
+```
+
+The synthetic matrix uses fullscreen and shifted layouts at 720p, 1080p, 1440p and 2160p. The overlay case runs at 1440p. Check real window stacking and OS permissions separately. For local gameplay videos use the [video commands and expected sequences](capture-audit-and-plan.md#verification-procedure). Keep recordings outside the repository.
+
+| Case | Expected observation |
+| --- | --- |
+| Subway recording | Six pickups totaling 396 mesos before inventory reconciliation. |
+| Forest recording | Fourteen pickups totaling 1,159 mesos. Record any partial coverage warning separately. |
+| Active time | Rates remain in warm-up until 60 active seconds. A pause preserves the active duration. |
+| EXP | Compare digits with the bottom bar. Exercise short values, a temporarily hidden level and a level transition. |
+| Inventory | Move, close and reopen the window. Confirm the estimate resets to the observed balance change, including zero, and resumes without double counting. |
+| Overlay | Compare rates, projection, source and timestamps in both views. Close the overlay independently, then verify closing behavior on finish. |
+| Final form | Exercise a recent complete frame, a stale frame, a missing balance and manual correction. Check the stopped time, saved result and cancellation without saving. |
+
+## Evaluating map recognition
+
+For [issue #9](https://github.com/Rolorp/Msproject-tracker/issues/9), label the expected street and room before comparing readers. Use identical input for both. Keep calibration and evaluation recordings separate. Include visually similar rooms, unlisted locations, missing image references and frames without a visible map. Count incorrect automatic switches separately from pending reads.
+
+For each run, record commit, catalog edition, OS, browser, capture dimensions, scaling, window mode, minimap position and input type. Report correct, incorrect and unresolved counts, time to confirmation, processing cost and effects on other fields. Distinguish frame counts from the number of unique maps. Mark untested combinations explicitly.
+
+Use [the audit](capture-audit-and-plan.md) for reproduction details and [the changelog](../CHANGELOG.md) for the short user-facing outcome.
