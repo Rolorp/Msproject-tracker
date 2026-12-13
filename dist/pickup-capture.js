@@ -1,9 +1,9 @@
-import { createOcrWorker } from './ocr-worker.js?v=0.9.9';
-import { panelPixels } from './ocr-pixels.js?v=0.9.9';
-import { PICKUP_WIDTH, PICKUP_HEIGHT, PICKUP_SEARCH_HEIGHT, parsePickupMesos, pickupRows, pickupArrivals, pickupRowBounds, pickupRowSimilarity, pickupStackCandidates } from './pickup-log.js?v=0.9.9';
-import { isWalletVisible } from './ocr-image.js?v=0.9.9';
-import { createMesosCounter } from './session.js?v=0.9.9';
-import { locatePickupNotices, followPickupNotices } from './pickup-notices.js?v=0.9.9';
+import { createOcrWorker } from './ocr-worker.js?v=0.10.0';
+import { panelPixels } from './ocr-pixels.js?v=0.10.0';
+import { PICKUP_WIDTH, PICKUP_HEIGHT, PICKUP_SEARCH_HEIGHT, parsePickupMesos, pickupRows, pickupArrivals, pickupRowBounds, pickupRowSimilarity, pickupStackCandidates } from './pickup-log.js?v=0.10.0';
+import { isWalletVisible } from './ocr-image.js?v=0.10.0';
+import { createMesosCounter } from './session.js?v=0.10.0';
+import { locatePickupNotices, followPickupNotices } from './pickup-notices.js?v=0.10.0';
 
 const SAMPLE_MS = 75;
 const MAX_QUEUE = 24;
