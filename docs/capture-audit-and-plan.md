@@ -207,6 +207,12 @@ The fast shifted-window fixture uses the general text reader. Two traces at 7361
 
 A separate trace skipped an intermediate frame. The first +4 had moved up one row and OCR returned `You have gained mesas (+4)`. The reader accepts this spelling only with the full sentence and a closed positive amount. [Regression tests](../test/pickup-log.test.js) replay the observed candidate order and cover partial labels, malformed amounts and a change of position.
 
+### Inventory reopened during a scan
+
+In a shifted 1440p window, a retry started at 30,516 ms with the inventory closed. The inventory reopened at 31,342 ms. The callback ignored the transition because the reader was busy until 36,428 ms. By then the five-second automatic refresh deadline had passed.
+
+[Screen capture](../dist/screen-capture.js) now remembers one pending opening per connection. The old scan yields at its next cancellation check. A fresh frame uses the same worker after the existing 100 ms video delay. A queued final review takes precedence. The replay still requires a balance refresh within five seconds without a manual read.
+
 ### Reproduce independently
 
 Use the [replay script](../scripts/replay-capture.mjs) after building. Both layouts run for each command. Vary one axis at a time when investigating a failure.
