@@ -1,6 +1,6 @@
-import { activeMilliseconds } from './session.js?v=0.10.0';
-import { estimateNextLevel } from './experience.js?v=0.10.0';
-import { CLASSIC_WORLD_LEVEL_CAP } from './classic-world-exp.js?v=0.10.0';
+import { activeMilliseconds } from './session.js?v=0.10.1';
+import { estimateNextLevel } from './experience.js?v=0.10.1';
+import { CLASSIC_WORLD_LEVEL_CAP } from './classic-world-exp.js?v=0.10.1';
 
 const WARMUP_MS = 60_000;
 export const STALE_AFTER = 15_000;

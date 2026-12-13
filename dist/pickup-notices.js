@@ -1,4 +1,4 @@
-import { PICKUP_WIDTH as width, PITCH, ROWS } from './pickup-log.js?v=0.10.0';
+import { PICKUP_WIDTH as width, PITCH, ROWS } from './pickup-log.js?v=0.10.1';
 
 // The Classic World pickup font has a fixed "mesos (+" suffix. Locate its
 // light strokes against their shadow at HUD scale before reading any digits.

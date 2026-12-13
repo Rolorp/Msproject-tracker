@@ -9,7 +9,7 @@ This plan separates work under evaluation from features already available. Prior
 | Work | Status | Next decision |
 | --- | --- | --- |
 | Live session overlay | Released in 0.10.0, field testing continues | Verify visibility in windowed and borderless play on Windows and macOS. Check the fallback window and compare both views after a pause or inventory update. |
-| Minimap text recognition | [PR #6](https://github.com/Rolorp/Msproject-tracker/pull/6) under review | Check the corrected text crop and room numerals against the existing recordings and new examples from Ellinia and Forgotten Hollow. |
+| Minimap text recognition | Released in [0.10.1](https://github.com/Rolorp/Msproject-tracker/pull/6) | Keep the catalog and video regression checks. Verify Forgotten Hollow and the Ellinia tree rooms separately when gameplay samples are available. |
 | Hybrid map recognition | Proposed | Evaluate whether a local comparison of the minimap drawing improves ambiguous reads without increasing false map changes or slowing EXP and mesos tracking. |
 | Capture diagnostics preview | Planned | Show the shared window thumbnail, the exact failed EXP or inventory crop and the time of the last confirmed value. Keep previews on the device. |
 
