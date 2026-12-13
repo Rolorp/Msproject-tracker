@@ -6,6 +6,13 @@ Entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Use Add
 
 ## Unreleased
 
+## [0.10.1](https://github.com/Rolorp/Msproject-tracker/tree/v0.10.1) - 2026-12-13
+
+### Fixed
+
+- Read both lines of dense minimap labels and distinguish room suffixes such as II and III. Preserve floor identifiers when matching names against the local catalog. [PR #6](https://github.com/Rolorp/Msproject-tracker/pull/6)
+- Show a detected map before a full-frame inventory search can delay the result. [Capture tests and reproduction steps](docs/capture-audit-and-plan.md#repeat-after-catalog-updates)
+
 ## [0.10.0](https://github.com/Rolorp/Msproject-tracker/tree/v0.10.0) - 2026-12-13
 
 ### Added
