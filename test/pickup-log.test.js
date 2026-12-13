@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { followPickupNotices, readNoticeDigits } from '../dist/pickup-notices.js';
+import { followPickupNotices, matchNoticeAmount, readNoticeDigits } from '../dist/pickup-notices.js';
 import { pickupArrivals, parsePickupMesos, pickupRegions, pickupStackCandidates, pickupRows } from '../dist/pickup-log.js';
 
 const glyphs = start => {
@@ -108,6 +108,43 @@ test('reads positive mesos notices without interpreting EXP, items or broken amo
   assert.equal(parsePickupMesos('You have gained mesos (+1,23)'), undefined);
   assert.equal(parsePickupMesos('You have gained mesos (+1,2O0)'), undefined);
   assert.equal(parsePickupMesos('Orange Potion x1 earned. (Use)'), undefined);
+});
+
+test('accepts a padded pickup only with two distinct crops and a matching visible end', () => {
+  // 1440p fullscreen replay. After normalization the suffix starts at 159
+  // and the closing stroke ends at 225, with a dark margin to its right.
+  const source = { data: new Uint8ClampedArray(240 * 304 * 4) };
+  const line = { x: 159, y: 146 };
+  const ink = (x, y) => source.data.set([170, 170, 170, 255], (y * 240 + x) * 4);
+  const read = (a, b, offset = 42) => {
+    const votes = new Map();
+    assert.equal(matchNoticeAmount(source, line, a, 52, votes), undefined);
+    return matchNoticeAmount(source, line, b, offset, votes);
+  };
+  assert.equal(read('4)', '(+4)'), undefined);
+  ink(225, 146);
+  assert.equal(read('4)', '(+4)'), undefined);
+  ink(225, 147);
+  assert.equal(read('4)', '(+4)'), 4);
+  assert.equal(read('4)', '4)'), undefined);
+  assert.equal(read('4)', '4)', 52), undefined);
+  assert.equal(read('4)', '(+5)'), undefined);
+  assert.equal(read('4)', '(+4'), undefined);
+  assert.equal(read('0)', '(+0)'), undefined);
+  // A second digit extends the text by seven pixels. Reject a lost digit.
+  ink(232, 146);
+  ink(232, 147);
+  assert.equal(read('4)', '(+4)'), undefined);
+  assert.equal(read('74)', '(+74)'), 74);
+});
+
+test('keeps the normal edge check and never accepts a number wider than the crop', () => {
+  const votes = new Map();
+  const line = { x: 172, y: 146 };
+  assert.equal(matchNoticeAmount({}, line, '4)', 52, votes), undefined);
+  assert.equal(matchNoticeAmount({}, line, '4)', 42, votes), 4);
+  assert.equal(matchNoticeAmount({}, line, '74)', 52, votes), undefined);
+  assert.equal(matchNoticeAmount({}, line, '(+74)', 42, votes), undefined);
 });
 
 test('each matching notice keeps its identity as it scrolls, even at slow frame rates', () => {
