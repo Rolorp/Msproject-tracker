@@ -71,6 +71,31 @@ export function panelPixels(source, box, { invert = false, binary = false, redTe
   return { data, width, height: outputHeight };
 }
 
+// The minimap's second line can end in I, II or III. Count only a separate
+// cluster of tall, narrow strokes on the inverted, contrast-adjusted strip.
+export function minimapNumeral({ data, width, height }) {
+  const columns = [];
+  for (let x = width - 1; x >= 0; x--) {
+    let ink = 0;
+    for (let y = Math.floor(height / 2); y < height; y++) {
+      if (data[(y * width + x) * 4] < 128) ink++;
+    }
+    if (ink < 2) continue;
+    const last = columns.at(-1);
+    if (last && last.left - x > height * .06) break;
+    if (last && last.left === x + 1) {
+      last.left = x;
+      last.ink = Math.max(last.ink, ink);
+    } else {
+      columns.push({ left: x, right: x, ink });
+    }
+    if (columns.length > 3) return undefined;
+  }
+  if (!columns.length || columns.some(({ left, right, ink }) =>
+    ink < height * .11 || ink > height * .26 || right - left + 1 > ink * .4)) return undefined;
+  return 'I'.repeat(columns.length);
+}
+
 // Normalize the margins around the actual glyphs so OCR does not see the
 // inventory frame or a long blank field as part of the number.
 export function balanceDigits(pixels, threshold) {

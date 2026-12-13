@@ -5,6 +5,7 @@ import { panelImage } from './helpers/panel-image.js';
 import { detectPanelRegions } from '../dist/ocr-panels.js';
 import { mergeReadings } from '../dist/ocr-evidence.js';
 import { canonicalMapLabel, indexMapLabels } from '../dist/map-catalog.js';
+import { MAP_LABELS } from '../dist/map-labels.js';
 
 // Pixel transfer stub: the real resize/detection code runs, while OCR faults
 // are injected at its boundary to exercise recovery from unreadable crops.
@@ -209,6 +210,22 @@ test('removes minimap icon fragments and preserves the name and area', async () 
   }
 });
 
+test('all catalog entries round-trip and retain their distinct room qualifiers', () => {
+  for (const { street_name: street, name } of MAP_LABELS) {
+    const lines = street && street !== name ? [street, name] : [name];
+    assert.equal(canonicalMapLabel(lines), lines.join(' · '));
+  }
+  assert.equal(canonicalMapLabel(['Shallow Passage', 'Forgotten Hollow']), 'Shallow Passage · Forgotten Hollow');
+  assert.equal(canonicalMapLabel(['Victoria Road', 'Tree Dungeon, Forest Up North lV']), 'Victoria Road · Tree Dungeon, Forest Up North IV');
+  assert.equal(canonicalMapLabel(['Victoria Road', 'Tree Dungeon, Forest Up North Vlll']), 'Victoria Road · Tree Dungeon, Forest Up North VIII');
+  assert.equal(canonicalMapLabel(['Victoria Road', 'Tree Dungeon, Forest Up North']), undefined);
+  assert.equal(canonicalMapLabel(['Deep Passage', 'Rotting Shaft II|']), undefined);
+  assert.equal(canonicalMapLabel(['Line 3 Construction Site', 'Bl <Area 2>']), 'Line 3 Construction Site · B1 <Area 2>');
+  assert.equal(canonicalMapLabel(['Line 3 Construction Site', 'Bl <Area 3>']), undefined);
+  assert.equal(canonicalMapLabel(['Line 3 Construction Site', 'B1 <Area 3>']), undefined);
+  assert.equal(canonicalMapLabel(['Victoria Road', 'Camp 1']), 'Victoria Road · Camp 1');
+});
+
 test('catalog removes icon prefixes when street and map match', () => {
   const labels = indexMapLabels([
     { street_name: 'Victoria Road', name: 'Kerning City' },
@@ -280,6 +297,34 @@ test('reads 267,790 with OCR whitespace and relocates moved balance cells', asyn
       { balanceOnly: true, previousBalanceBox: moved.balanceBox });
     assert.equal(closed.mesos, undefined);
     assert.equal(closed.inventory, 'missing');
+  } finally {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  }
+});
+
+test('publishes Forgotten Hollow before a missing wallet triggers full-frame OCR', async () => {
+  const width = 800, height = 500;
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 71; y < 111; y++) {
+    for (let x = 25; x < 240; x++) data.set([152, 187, 204, 255], (y * width + x) * 4);
+  }
+  const previous = globalThis.document;
+  globalThis.document = { createElement: () => new PixelCanvas() };
+  let mode;
+  const events = [];
+  const worker = {
+    setParameters: async params => { mode = params.tessedit_pageseg_mode; },
+    recognize: async canvas => {
+      if (mode === '11' && canvas.width === width * 2) events.push('scene');
+      const text = mode === '6' ? 'Shallow Passage\nForgotten Hollow' : '';
+      return { data: { text, blocks: [] } };
+    }
+  };
+  try {
+    await recognizeSessionFrame(worker, { width, height, data }, () => false, false, true, {},
+      partial => { if (partial.mapConfirmed) events.push(partial.map); }, { readMap: true });
+    assert.deepEqual(events, ['Shallow Passage · Forgotten Hollow', 'scene']);
   } finally {
     if (previous === undefined) delete globalThis.document;
     else globalThis.document = previous;

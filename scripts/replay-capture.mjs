@@ -12,6 +12,8 @@ import { server } from '../server.mjs';
 const profile = await mkdtemp(join(tmpdir(), 'msproject-replay-'));
 const cliValue = key => process.argv.find(arg => arg.startsWith(key + '='))?.slice(key.length + 1);
 const videoPath = cliValue('--video');
+const expectedMap = cliValue('--expect-map');
+if (expectedMap && !videoPath) throw new Error('--expect-map requires --video');
 const videoSize = videoPath ? (await stat(videoPath)).size : 0;
 const replayServer = videoPath ? createServer((request, response) => {
   if (request.url !== '/local-recording.mp4') return server.emit('request', request, response);
@@ -44,6 +46,87 @@ async function waitFor(operation, label, timeout = 30000) {
     await delay(120);
   } while (performance.now() < end);
   throw new Error(`Tiempo agotado: ${label}`);
+}
+
+// Render both lines from each local record. This isolates catalog refreshes
+// from variations in the game artwork, recording quality and browser zoom.
+async function replayMapCatalog() {
+  const { MAP_LABELS } = await import('./map-labels.js');
+  const { readMinimap } = await import('./ocr-image.js');
+  const { createOcrWorker } = await import('./ocr-worker.js');
+  const worker = await createOcrWorker();
+  const canvas = document.createElement('canvas');
+  canvas.width = 2560;
+  canvas.height = 1440;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const misses = [];
+  try {
+    ctx.scale(2, 2);
+    ctx.font = 'bold 11px DejaVu Sans, sans-serif';
+    for (const { street_name: street, name } of MAP_LABELS) {
+      const width = Math.max(205, Math.ceil(ctx.measureText(name).width + 53));
+      ctx.fillStyle = '#25262a';
+      ctx.fillRect(0, 0, 1280, 720);
+      ctx.fillStyle = 'white';
+      ctx.fillRect(3, 3, width, 14);
+      ctx.fillStyle = '#272727';
+      ctx.fillText('MINI MAP', 7, 14);
+      ctx.fillStyle = '#98bbcc';
+      ctx.fillRect(3, 18, width, 42);
+      ctx.fillStyle = '#2e4d63';
+      ctx.fillRect(8, 22, 33, 33);
+      ctx.save();
+      ctx.fillStyle = '#f9fafb';
+      ctx.shadowColor = '#576986';
+      ctx.shadowOffsetX = ctx.shadowOffsetY = 2;
+      ctx.fillText(street, 47, 37);
+      ctx.fillText(name, 47, 50);
+      ctx.restore();
+      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const { map, mapConfirmed } = await readMinimap(worker, pixels, () => false);
+      const expected = street && street !== name ? street + ' · ' + name : name;
+      if (!mapConfirmed || map !== expected) misses.push({ expected, map, mapConfirmed });
+    }
+    return { count: MAP_LABELS.length, misses };
+  } finally {
+    await worker.terminate();
+  }
+}
+
+// Check each sample independently. A previous correct label in the form
+// must not hide a missed read or an incorrectly identified room.
+async function replayVideoMap() {
+  const { readMinimap } = await import('./ocr-image.js');
+  const { createOcrWorker } = await import('./ocr-worker.js');
+  const video = document.createElement('video');
+  video.muted = true;
+  video.src = '/local-recording.mp4';
+  const worker = await createOcrWorker();
+  try {
+    await video.play();
+    video.pause();
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    const samples = [];
+    for (let second = 0; second < video.duration; second += 5) {
+      await new Promise((resolve, reject) => {
+        video.onseeked = resolve;
+        video.onerror = () => reject(new Error(`Could not seek to ${second}s.`));
+        video.currentTime = second;
+      });
+      context.drawImage(video, 0, 0);
+      const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+      const { map, mapConfirmed } = await readMinimap(worker, pixels, () => false);
+      samples.push({ second, map, mapConfirmed });
+    }
+    return samples;
+  } finally {
+    await worker.terminate();
+    video.removeAttribute('src');
+    video.load();
+  }
 }
 
 // Exercise the production notice reader without ever showing it a wallet.
@@ -267,10 +350,24 @@ try {
     }
   }, 'carga del tracker');
   if (videoPath) {
-    const result = await evaluate(`(${replayLocalVideo})()`);
-    console.log(JSON.stringify(result));
+    if (expectedMap) {
+      const samples = await evaluate(`(${replayVideoMap})()`);
+      assert.ok(samples.length, 'no map samples');
+      const misses = samples.filter(sample => !sample.mapConfirmed || sample.map !== expectedMap);
+      console.log(`${expectedMap} · ${samples.length - misses.length}/${samples.length} samples confirmed`);
+      assert.deepEqual(misses, [], 'wrong or unconfirmed minimap samples');
+    }
     const expected = cliValue('--amounts');
-    if (expected) assert.deepEqual(result.amounts, expected.split(',').map(Number), 'pickup sequence');
+    if (!expectedMap || expected) {
+      const result = await evaluate(`(${replayLocalVideo})()`);
+      console.log(JSON.stringify(result));
+      if (expected) assert.deepEqual(result.amounts, expected.split(',').map(Number), 'pickup sequence');
+    }
+  } else if (process.argv.includes('--map-catalog')) {
+    const { count, misses } = await evaluate(`(${replayMapCatalog})()`);
+    assert.ok(count, 'empty map catalog');
+    console.log(`Synthetic minimaps · ${count - misses.length}/${count} labels confirmed`);
+    assert.deepEqual(misses, [], 'wrong or unconfirmed labels');
   } else await runSyntheticReplay(evaluate);
 } finally {
   socket?.close();

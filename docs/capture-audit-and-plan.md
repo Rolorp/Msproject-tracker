@@ -168,3 +168,27 @@ npm test
 The integration test replayed the subway video as a local 15 fps Chromium track. It read inventory at second 1, started the session, and ran through second 49. The interface reached 396 before reopening the inventory, retained that amount on balance confirmation, and saved both final values without manual input. Under concurrent load, one run marked capture partial even though all six amounts matched. Playback timing varies under load. Rate testing uses the synthetic matrix's controlled two-minute clock, which also covers a one-letter name difference.
 
 The two videos validate notice reading at 1440p. At other resolutions, the matrix checks character data, map, EXP, and balance using synthetic images. If a notice disappears between frames, the estimate can remain incomplete until the next inventory read.
+
+## Minimap regression investigation after the December catalog refresh
+
+The [December 9 dataset](https://osmsdataexplorer.com/data/api/v1/meta.json) contains 396 map records and 377 distinct street/name pairs after trimming whitespace. All 359 pairs from before commit `0d1ce34` remain. The refresh added 18 pairs and changed only the label file and README. The deployed v0.10.0 reader, catalog, and screen controller matched the source files. Switching catalogs on the same recorded frames reproduced the same error.
+
+### Findings
+
+- **Location strip.** In small shifted windows, dense lettering interrupted the blue strip long enough for the detector to return just the street. The boundary search now bridges a glyph-sized gap when the blue background resumes. Across nine simulated labels at four resolutions and two positions, confirmed reads increased from 63/72 to 72/72. These include the seven Southern Forest and Forest Up North dungeon rooms with Green Mushroom spawns in the December dataset.
+- **Similar rooms.** A frame from the forest recording at 15 seconds showed three strokes, but OCR returned `[ll` and then `ll`. The latter matched the wrong room. The reader now checks the last narrow strokes on the lower line before accepting a Roman suffix. The catalog protects floor and room qualifiers and only resolves `Bl` to `B1` with an exact street and room match. Unconfirmed labels remain editable manually.
+- **Ordering.** With the inventory closed, the full-scene inventory search could block the map. The reader now publishes the map before that fallback, after the targeted wallet checks. The OCR worker keeps Tesseract's default progress callback when a caller supplies none.
+- **Evidence limits.** Both private recordings are 2560 × 1440. The forest video shows Forgotten Entrance III. Forgotten Hollow is a distinct, unchanged record and passed 60 simulated font/scale combinations even before the fix. Neither recording shows the reported Forgotten Hollow or Ellinia failure. A saved frame from either location would allow direct verification.
+
+### Repeat after catalog updates
+
+Use desktop Chromium with DejaVu Sans after preparing the reader. The catalog test draws two-line panels at 1440p. Each video check seeks every five seconds, reads the whole frame independently, and requires the expected confirmed label. Choose a clip that stays in one room with the minimap open. Keep recordings outside the repository.
+
+```sh
+node scripts/replay-capture.mjs --map-catalog
+node scripts/replay-capture.mjs --video="/path/to/subway.mp4" --expect-map="Kerning City Subway · Line 1 <Area 2>"
+node scripts/replay-capture.mjs --video="/path/to/forest.mp4" --expect-map="Shallow Passage · Forgotten Entrance III"
+node scripts/replay-capture.mjs --slow --overlay
+```
+
+In the reference run the synthetic catalog improved from 373/377 to 377/377. The subway video passed 10/10 samples and the forest video improved from 22/23 to 23/23. Separately, five full-frame replays through the share-window form populated the expected locations, including the forest frame at 15 seconds. The tests use Chromium on Linux. Exact OCR output can vary with video decoding and font rendering.
