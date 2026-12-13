@@ -1,6 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { balanceDigits, resizePixels, panelPixels, trimBalanceBorders } from '../dist/ocr-pixels.js';
+import { balanceDigits, minimapNumeral, resizePixels, panelPixels, trimBalanceBorders } from '../dist/ocr-pixels.js';
+
+test('only a distinct group of one to three narrow strokes qualifies as a minimap numeral', () => {
+  const width = 200, height = 112;
+  const read = (count, strokeWidth = 3, strokeHeight = 18) => {
+    const data = new Uint8ClampedArray(width * height * 4).fill(255);
+    for (let y = 60; y < 60 + strokeHeight; y++) {
+      for (let x = 40; x < 52; x++) data[(y * width + x) * 4] = 0;
+      for (let i = 0; i < count; i++) {
+        for (let dx = 0; dx < strokeWidth; dx++) data[(y * width + 60 + 6 * i + dx) * 4] = 0;
+      }
+    }
+    return minimapNumeral({ data, width, height });
+  };
+  for (const n of [1, 2, 3]) assert.equal(read(n), 'I'.repeat(n));
+  assert.equal(read(4), undefined);
+  assert.equal(read(1, 11), undefined);
+  assert.equal(read(2, 3, 5), undefined);
+});
 
 test('scales pixels deterministically across browser Canvas implementations', () => {
   const source = { width: 2, height: 2, data: Uint8ClampedArray.from([0,0,0,255, 100,100,100,255, 200,200,200,255, 252,252,252,255]) };

@@ -309,7 +309,9 @@ export function minimapLocationBands({ data, width, height }) {
             if (blue(start + Math.floor(span * i / 16), row)) matches++;
           }
           if (matches >= 6) last = row;
-          else if (Math.abs(last - row) > Math.max(2, span * .013)) break;
+          // A dense location line can hide most of the blue for a whole
+          // glyph height. Extend only to rows where the blue resumes.
+          else if (Math.abs(last - row) > Math.max(3, span * .045)) break;
         }
         return last;
       };

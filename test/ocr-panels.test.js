@@ -1,9 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryFooterRegions, hudGaugeRegions, minimapHeaderRegions } from '../dist/ocr-panels.js';
+import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryFooterRegions, hudGaugeRegions, minimapHeaderRegions, minimapLocationBands } from '../dist/ocr-panels.js';
 
 import { panelImage } from './helpers/panel-image.js';
 import { pickupRegions } from '../dist/pickup-log.js';
+
+test('a dense second line does not cut the minimap strip at the street name', () => {
+  const width = 1280, height = 720;
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 129; y < 162; y++) {
+    for (let x = 216; x < 420; x++) {
+      const text = x > 246 && y >= 149 && y < 155 && x % 7 !== 1;
+      data.set(text ? [250, 250, 250, 255] : [152, 187, 204, 255], (y * width + x) * 4);
+    }
+  }
+  assert.deepEqual(minimapLocationBands({ data, width, height }), [{ x0: 216, x1: 420, y0: 129, y1: 162 }]);
+});
 
 test('locates EXP and level in a centered HUD within a wide window', () => {
   const width = 2560, height = 1440;

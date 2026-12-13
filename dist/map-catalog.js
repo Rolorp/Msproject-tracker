@@ -33,7 +33,7 @@ function editDistance(a, b) {
 }
 
 function mapQualifier(text) {
-  const tokens = mapKey(text).match(/\b(?:\d+\w*|[ivxlcdm]+)\b/g) || [];
+  const tokens = mapKey(text).match(/\b(?:[a-z]?\d+\w*|[ivxlcdm]+)\b/g) || [];
   const rooms = Array.from(text.matchAll(/<([^>]+)>/g), match => mapKey(match[1]));
   return [...tokens, ...rooms].join('|');
 }
@@ -94,14 +94,20 @@ export function canonicalMapLabel(names, labels = catalog) {
   const text = names.join(' ');
   // Tesseract reads the narrow Roman numerals as bars, ones or lowercase L.
   // An exact catalog pair wins, including rooms that actually use digits.
-  const roman = text.match(/\s+([Ii1l|]{1,3})$/);
-  if (roman && (roman[1].includes('|') || !labels.has(mapKey(text)))) {
-    const normalized = text.slice(0, roman.index) + ' ' + 'I'.repeat(roman[1].length);
+  const key = mapKey(text);
+  const roman = text.match(/\s+([Ii1l|]{1,3}|[Ii1l|][VX]|V[Ii1l|]{1,3})$/i);
+  if (roman && (roman[1].includes('|') || !labels.has(key))) {
+    const normalized = text.slice(0, roman.index) + ' ' + roman[1].replace(/[Ii1l|]/gi, 'I');
     const label = labels.get(mapKey(normalized));
     if (label) return label;
+    // Stripping a bar from an unknown room must not select its neighbor.
+    if (roman[1].includes('|')) return undefined;
   }
-  const key = mapKey(text);
   if (labels.has(key)) return labels.get(key) || undefined;
+
+  // Only repair a B1 floor when the street and entire room match exactly.
+  const floor = text.replace(/\bB[Il|](?=\s*<)/, 'B1');
+  if (floor !== text) return labels.get(mapKey(floor)) || undefined;
 
   // The icon can be read as several characters, a separate line or a prefix
   // attached to the street. Keep only an unambiguous match on both labels.
