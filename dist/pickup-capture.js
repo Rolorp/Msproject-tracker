@@ -1,6 +1,6 @@
 import { createOcrWorker } from './ocr-worker.js?v=0.10.1';
 import { panelPixels } from './ocr-pixels.js?v=0.10.1';
-import { PICKUP_WIDTH, PICKUP_HEIGHT, PICKUP_SEARCH_HEIGHT, parsePickupMesos, pickupRows, pickupArrivals, pickupRowBounds, pickupRowSimilarity, pickupStackCandidates } from './pickup-log.js?v=0.10.1';
+import { PICKUP_WIDTH, PICKUP_HEIGHT, PICKUP_SEARCH_HEIGHT, parsePickupMesos, pickupRows, pickupArrivals, pickupRowBounds, pickupRowSimilarity, pickupStackCandidates, preferredPickupBand } from './pickup-log.js?v=0.10.1';
 import { isWalletVisible } from './ocr-image.js?v=0.10.1';
 import { createMesosCounter } from './session.js?v=0.10.1';
 import { locatePickupNotices, followPickupNotices, matchNoticeAmount } from './pickup-notices.js?v=0.10.1';
@@ -332,8 +332,7 @@ export function setupPickupCapture(onCount, onWalletOpen) {
               top: searchTops.find(previous => Math.abs(previous - top) < 3) ?? top,
               fixed: fixedTops.findIndex(known => Math.abs(known - top) < 3)
             }));
-            const best = candidates[0];
-            if (best) layout.preferredBand = best.fixed >= 0 ? best.fixed : `search:${best.top}`;
+            layout.preferredBand = preferredPickupBand(candidates, searchTops, layout.preferredBand);
             // Keep sampling plausible positions while their OCR jobs run.
             // A second notice may arrive before the first confirms the layout.
             const discovered = candidates.filter(candidate => candidate.fixed < 0).map(candidate => candidate.top);

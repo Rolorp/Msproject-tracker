@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { followPickupNotices, matchNoticeAmount, readNoticeDigits } from '../dist/pickup-notices.js';
-import { pickupArrivals, parsePickupMesos, pickupRegions, pickupStackCandidates, pickupRows } from '../dist/pickup-log.js';
+import { pickupArrivals, parsePickupMesos, pickupRegions, pickupStackCandidates, pickupRows, preferredPickupBand } from '../dist/pickup-log.js';
 
 const glyphs = start => {
   const mask = new Uint8Array(720);
@@ -92,6 +92,34 @@ test('locates new rows past the usual offsets on the right and ignores a station
     assert.equal(top, center - 80);
     assert.deepEqual(pickupArrivals(pickupRows(clear, top), pickupRows(frame, top)).slots, [5]);
     assert.deepEqual(pickupStackCandidates(frame, frame), []);
+  }
+});
+
+test('keeps new pickups ahead of scrolling EXP while OCR is busy', () => {
+  // At 1440p the strongest changed row walks up the stack. The queue
+  // filled on the last frame, when the new +4 was second by contrast.
+  const scan = (tops, previous, band) =>
+    preferredPickupBand(tops.map(top => ({ top, fixed: -1 })), previous, band);
+  let band = scan([69, 77], [], undefined);
+  assert.equal(band, 'search:69');
+  band = scan([54, 62], [69, 77], band);
+  assert.equal(band, 'search:54');
+  band = scan([40, 69], [54, 62, 69, 77], band);
+  assert.equal(band, 'search:69');
+  band = scan([25, 69], [40, 69, 54, 62], band);
+  assert.equal(scan([10, 69], [25, 69, 40, 54], band), 'search:69');
+  assert.equal(scan([], [], band), band);
+  assert.equal(scan([95, 109], [69], band), 'search:95');
+  const fixed = [{ top: 10, fixed: -1 }, { top: 66, fixed: 0 }];
+  assert.equal(preferredPickupBand(fixed, [10], 0), 0);
+});
+
+test('accepts a faded mesos label only in a complete pickup sentence', () => {
+  assert.equal(parsePickupMesos('You have gained mesas (+4)'), 4);
+  for (const text of ['gained mesas (+4)', 'You have gained mesas (+4',
+    'You have gained mesas (4)', 'You have gained mesas (+4,5)',
+    'You have gained mesas (+0)', 'You have gained mesas (+4) x1 earned. (Etc)']) {
+    assert.equal(parsePickupMesos(text), undefined, text);
   }
 });
 

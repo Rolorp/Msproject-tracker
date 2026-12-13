@@ -201,6 +201,12 @@ Temporary tracing confirmed delivery of the empty background and all five notice
 
 The [OCR fallback](../dist/pickup-notices.js) retains the normal width check. For larger margins it requires agreement between the narrow digits-and-parenthesis crop and the wider crop including `(+`. At least two rows must have bright strokes near the predicted closing parenthesis. Any bright stroke farther right vetoes the result, since a missing digit could otherwise look like extra space. The regular game-font matcher, duplicate detection and inventory reconciliation are unchanged.
 
+### Shifted window and a full OCR queue
+
+The fast shifted-window fixture uses the general text reader. Two traces at 73618e5 showed that a scrolling EXP line won the contrast comparison at offsets 40, 25 and 10 while the live bottom row remained at 69. The 24-job queue filled and discarded the second pickup at 69. [Band selection](../dist/pickup-log.js) now favors a candidate seen at the same position in successive updates, keeping a previously preferred candidate while it is still visible. The queue stays bounded. A candidate still needs a recognized pickup before its band is confirmed.
+
+A separate trace skipped an intermediate frame. The first +4 had moved up one row and OCR returned `You have gained mesas (+4)`. The reader accepts this spelling only with the full sentence and a closed positive amount. [Regression tests](../test/pickup-log.test.js) replay the observed candidate order and cover partial labels, malformed amounts and a change of position.
+
 ### Reproduce independently
 
 Use the [replay script](../scripts/replay-capture.mjs) after building. Both layouts run for each command. Vary one axis at a time when investigating a failure.

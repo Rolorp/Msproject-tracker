@@ -8,7 +8,7 @@ Entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Use Add
 
 ### Fixed
 
-- Count verified mesos notices when extra space to the right of the text previously caused the reader to discard the amount. [Issue #19](https://github.com/Rolorp/Msproject-tracker/issues/19)
+- Recover verified mesos notices with extra right padding and prioritize new pickups when older EXP notices scroll up a busy window. [Issue #19](https://github.com/Rolorp/Msproject-tracker/issues/19)
 
 ## [0.10.1](https://github.com/Rolorp/Msproject-tracker/tree/v0.10.1) - 2026-12-13
 
