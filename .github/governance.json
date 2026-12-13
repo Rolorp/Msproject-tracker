@@ -1,0 +1,8 @@
+{
+  "baseline": "v0.10.1",
+  "openIssues": 10,
+  "activeIssues": 3,
+  "releases": 3,
+  "regressions": 2,
+  "moduleLines": 1000
+}

@@ -1,0 +1,45 @@
+name: Governance check
+
+on:
+  schedule:
+    - cron: '17 15 * * 1'
+  push:
+    branches: [main]
+    tags: ['pages/v*']
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Preview decisions without writing issues
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: tracker-governance
+  cancel-in-progress: false
+
+jobs:
+  review:
+    if: github.repository == 'Rolorp/Msproject-tracker' && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test test/governance.test.js
+      - name: Evaluate review thresholds
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPLY_GOVERNANCE: ${{ github.event_name != 'workflow_dispatch' || !inputs.dry_run }}
+        run: node scripts/governance-check.mjs
