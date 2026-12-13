@@ -1,4 +1,4 @@
-import { hudGaugeRegions } from './ocr-panels.js?v=0.9.9';
+import { hudGaugeRegions } from './ocr-panels.js?v=0.10.0';
 
 export const PICKUP_WIDTH = 240;
 export const PICKUP_HEIGHT = 92;

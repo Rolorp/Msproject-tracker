@@ -1,0 +1,116 @@
+:root {
+  color-scheme:dark;
+  font:13px/1.2 system-ui,sans-serif;
+  font-variant-numeric:tabular-nums;
+  background:#101e19;
+  color:#f1f8f3;
+  --accent:#bcf49b;
+  --gold:#ffd183;
+  --muted:#aec1b6;
+  --line:#32473d;
+}
+
+body,dl,dd { margin:0 }
+main {
+  display:grid;
+  align-content:space-evenly;
+  gap:9px;
+  min-height:100vh;
+  box-sizing:border-box;
+  padding:10px 15px;
+  background:linear-gradient(115deg,#182f25,#101d19 75%);
+}
+
+header,footer,dt,#state {
+  display:flex;
+  align-items:center;
+}
+
+header,footer {
+  justify-content:space-between;
+  gap:6px;
+  font-size:12px;
+  font-weight:550;
+}
+
+#state {
+  gap:7px;
+  color:var(--gold);
+}
+
+#state::before {
+  content:"";
+  width:7px;
+  height:7px;
+  border-radius:50%;
+  background:currentColor;
+}
+
+#state[data-live="true"],dt { color:var(--accent) }
+#clock { letter-spacing:.06em }
+dl {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  border-block:1px solid var(--line);
+  padding-block:9px;
+}
+
+dl>div+div {
+  border-left:1px solid var(--line);
+  padding-left:clamp(7px,4vw,16px);
+}
+
+dt {
+  gap:6px;
+  font-size:12px;
+  font-weight:650;
+}
+
+dt svg {
+  width:14px;
+  height:14px;
+  stroke:currentColor;
+  fill:none;
+  stroke-width:1.6;
+  stroke-linejoin:round;
+  stroke-linecap:round;
+}
+
+dl>div+div dt { color:var(--gold) }
+dd {
+  color:var(--muted);
+  font-size:11px;
+  overflow-wrap:anywhere;
+}
+
+dt+dd {
+  color:inherit;
+  font-size:clamp(17px,6.6vw,27px);
+  font-weight:650;
+  letter-spacing:-.04em;
+  margin:2px 0 3px;
+  line-height:1.15;
+}
+
+footer { flex-wrap:wrap }
+#level { color:var(--muted) }
+progress {
+  width:100%;
+  height:5px;
+  border:0;
+  border-radius:5px;
+  overflow:hidden;
+  appearance:none;
+  background:var(--line);
+  accent-color:var(--accent);
+}
+
+progress::-webkit-progress-bar { background:var(--line) }
+progress::-webkit-progress-value { background:var(--accent); border-radius:5px }
+progress::-moz-progress-bar { background:var(--accent) }
+
+@media (max-height:162px), (max-width:310px) {
+  main { gap:5px; padding:6px 9px }
+  dl { padding-block:5px }
+  header,footer { font-size:11px }
+}

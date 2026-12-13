@@ -1,23 +1,19 @@
-import { recognizeSessionFrame, isWalletVisible } from './ocr-image.js?v=0.9.9';
-import { createOcrWorker } from './ocr-worker.js?v=0.9.9';
-import { activeMilliseconds, freshFinishReading, recordLiveProgress, sameCharacterName, matchesCapture } from './session.js?v=0.9.9';
-import { setupCaptureZones } from './screen-zones.js?v=0.9.9';
-import { estimateNextLevel } from './experience.js?v=0.9.9';
-import { CLASSIC_WORLD_LEVEL_CAP } from './classic-world-exp.js?v=0.9.9';
-import { pickupRegions } from './pickup-log.js?v=0.9.9';
-import { setupPickupCapture } from './pickup-capture.js?v=0.9.9';
+import { recognizeSessionFrame, isWalletVisible } from './ocr-image.js?v=0.10.0';
+import { createOcrWorker } from './ocr-worker.js?v=0.10.0';
+import { freshFinishReading, recordLiveProgress, sameCharacterName, matchesCapture } from './session.js?v=0.10.0';
+import { setupCaptureZones } from './screen-zones.js?v=0.10.0';
+import { liveMetrics, STALE_AFTER } from './live-metrics.js?v=0.10.0';
+import { pickupRegions } from './pickup-log.js?v=0.10.0';
+import { setupPickupCapture } from './pickup-capture.js?v=0.10.0';
 
 const INTERVAL = 3500;
 const FINAL_BALANCE_INTERVAL = 2500;
-const MIN_EXP_RATE_TIME = 60_000;
-const STALE_AFTER = 15000;
 const INVENTORY_RETRY = 10000;
 const MAP_INTERVAL = 12000;
 const FRAME_RETRY_DELAY = 600;
 const OCR_IDLE_LIMIT = 20000;
 const OCR_FRAME_LIMIT = 40000;
 const FORMAT = new Intl.NumberFormat('es', { maximumFractionDigits: 2 });
-const RATE_FORMAT = new Intl.NumberFormat('es', { maximumFractionDigits: 0 });
 const TIME = new Intl.DateTimeFormat('es', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
 function retainIdentity(previous, reading) {
@@ -26,25 +22,13 @@ function retainIdentity(previous, reading) {
     specialization: reading.specialization ?? (!reading.job || reading.job === previous.job ? previous.specialization : undefined) };
 }
 
-function nextLevelText(exp, rate) {
-  if (exp?.level === CLASSIC_WORLD_LEVEL_CAP) return 'Nivel máximo';
-  const estimate = estimateNextLevel(exp?.level, exp?.value, rate);
-  if (!estimate) return '';
-  const requirement = `EXP necesaria ${FORMAT.format(estimate.remainingExp)}`;
-  if (estimate.minutes === null) return `Calculando ritmo - ${requirement}`;
-
-  const rounded = Math.round(estimate.minutes);
-  const hours = Math.floor(rounded / 60);
-  const minutes = rounded % 60;
-  const duration = estimate.minutes < 1 ? '<1 min' :
-    `~${[hours && `${FORMAT.format(hours)} h`, minutes && `${minutes} min`].filter(Boolean).join(' ')}`;
-  return `Nivel ${estimate.level} en ${duration} - ${requirement}`;
-}
-
-export function setupScreenCapture(getSession, applyValues) {
+export function setupScreenCapture(getSession, applyValues, onMetrics) {
   const $ = id => document.getElementById(id);
   const panel = $('screen-capture');
-  if (!navigator.mediaDevices?.getDisplayMedia) return { sync() {}, refresh() {}, getPickupSummary: async () => null };
+  if (!navigator.mediaDevices?.getDisplayMedia) {
+    const refresh = () => onMetrics(liveMetrics(getSession()));
+    return { sync: refresh, refresh, getPickupSummary: async () => null };
+  }
 
   const share = $('screen-share');
   const stop = $('screen-stop');
@@ -134,31 +118,33 @@ export function setupScreenCapture(getSession, applyValues) {
 
   function refresh() {
     const session = getSession();
-    const tracking = ['running', 'paused'].includes(session?.status);
     const readable = !!connection?.ready;
     const pickupVideo = readable && connection.pickupResolution === `${connection.video.videoWidth}x${connection.video.videoHeight}`
       ? connection.video : null;
     pickups.sync(session, pickupVideo, connection?.pickupRegions);
-    const pickedUp = session && pickups.snapshot(session.id);
+    const metrics = liveMetrics(session, {
+      live, connected: !!connection, pickedUp: session && pickups.snapshot(session.id),
+      earnings: session && pickups.earnings(session.id)
+    });
     share.hidden = !!connection;
     share.disabled = !!permissionRequest;
     stop.hidden = !connection && !permissionRequest;
     read.hidden = !readable || session?.status === 'paused';
     read.disabled = !!connection?.reading;
-    read.textContent = tracking ? 'Leer ahora' : 'Leer valores';
+    read.textContent = metrics ? 'Leer ahora' : 'Leer valores';
     saveFrame.hidden = !connection?.frame;
     markZones.hidden = !connection?.frame;
-    $('screen-review').hidden = tracking || !review;
-    $('screen-live').hidden = !tracking || (!connection && !live.exp && !live.mesos && !pickedUp?.count);
+    $('screen-review').hidden = !!metrics || !review;
+    $('screen-live').hidden = !metrics || (!connection && !live.exp && !live.mesos && metrics.mesosAge == null);
 
     if (status.textContent !== notice) status.textContent = notice;
     const balancePrompt = finalConflict || (wantsFinalBalance() ? connection
       ? 'Leyendo… Abre el inventario para capturar el saldo.' : 'Comparte la ventana o escribe el saldo final.' : '');
     if (finalMesosStatus.textContent !== balancePrompt) finalMesosStatus.textContent = balancePrompt;
     finalMesosStatus.hidden = !balancePrompt;
-    renderDiagnostics(tracking);
+    renderDiagnostics(!!metrics);
 
-    if (!tracking && review) {
+    if (!metrics && review) {
       const { values, capturedAt } = review;
       const progress = values.exp === undefined ? 'EXP pendiente' : `EXP ${FORMAT.format(values.exp)}`;
       $('screen-review').textContent = [
@@ -172,41 +158,30 @@ export function setupScreenCapture(getSession, applyValues) {
         stamp({ capturedAt })
       ].filter(Boolean).join(' · ');
     }
-    if (tracking) {
-      const exp = live.exp;
-      const mesos = live.mesos;
-      const activeMs = activeMilliseconds(session, Date.now());
-      const warmingUp = activeMs < MIN_EXP_RATE_TIME;
-      // Use the same rounded rate for the display and the next-level estimate.
-      const rate = warmingUp || exp?.rate == null ? null : Number(exp.rate.toFixed(2));
+    if (metrics) {
+      const { exp, mesos } = live;
+      const { warmupSeconds, expRate, mesosRate, projection: text } = metrics;
       $('screen-exp').textContent = exp ? [
         exp.level ? `Nv. ${exp.level}` : 'Nivel sin confirmar',
         FORMAT.format(exp.value),
-        rate === null ? null : `${FORMAT.format(rate)} EXP/h`
+        expRate === null ? null : `${expRate} EXP/h`
       ].filter(Boolean).join(' · ') : 'Pendiente';
       const projection = $('screen-exp-projection');
-      const text = warmingUp ? 'Calculando EXP/h · Se necesita 1 minuto activo.' : nextLevelText(exp, rate);
       if (projection.textContent !== text) projection.textContent = text;
       projection.hidden = !text;
       $('screen-exp-time').textContent = [
         exp && stamp(exp),
         live.pendingLevel && 'Confirmando cambio de nivel',
-        !warmingUp && exp?.rate === null && exp.level > session.initialLevel && 'EXP/h pendiente · revisa los valores al finalizar'
+        !warmupSeconds && exp?.rate === null && exp.level > session.initialLevel && 'EXP/h pendiente · revisa los valores al finalizar'
       ].filter(Boolean).join(' · ');
       $('screen-mesos').textContent = FORMAT.format(mesos?.value ?? session.initialMesos);
       $('screen-mesos-time').textContent = mesos ? stamp(mesos) : 'Saldo inicial';
-      const earnings = pickups.earnings(session.id);
-      const hours = activeMs / 3_600_000;
-      const gained = earnings?.value ?? 0;
-      const rateText = warmingUp ? '' : ` · ${RATE_FORMAT.format(gained / hours)} mesos/h`;
-      $('screen-pickups').textContent = `${FORMAT.format(gained)}${rateText}`;
-      const source = earnings?.verified ? 'Confirmado por inventario' : 'Estimado por avisos';
-      const detail = session.status === 'paused' ? 'En pausa' : !connection ? 'Captura detenida'
-        : !pickedUp?.lastFrameAt || Date.now() - pickedUp.lastFrameAt > 2500 ? 'Esperando fotogramas'
-        : pickedUp.lastUnreadableAt > (pickedUp.lastPickupAt ?? 0) && Date.now() - pickedUp.lastUnreadableAt < 5000
-          ? 'Aviso visible con cifra ilegible' : '';
-      $('screen-pickups-status').textContent = [source, detail, warmingUp && 'La tasa aparece al minuto activo'].filter(Boolean).join(' · ');
+      const rateText = mesosRate === null ? '' : ` · ${mesosRate} mesos/h`;
+      $('screen-pickups').textContent = metrics.gained + rateText;
+      const source = metrics.verified ? 'Confirmado por inventario' : 'Estimado por avisos';
+      $('screen-pickups-status').textContent = [source, metrics.detail, warmupSeconds && 'La tasa aparece al minuto activo'].filter(Boolean).join(' · ');
     }
+    onMetrics(metrics);
   }
 
   function applyReview(values, capturedAt, reused = false) {

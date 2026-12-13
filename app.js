@@ -1,11 +1,13 @@
-import { createSession, activeMilliseconds, pauseSession, resumeSession, stopSession, finishSession, fillSessionDetails, sameCharacterName, matchesCapture, MAX_LEVELS_PER_SESSION } from './session.js?v=0.9.9';
-import { experienceToNext } from './experience.js?v=0.9.9';
-import { saveProfile } from './profile.js?v=0.9.9';
-import { emptyState, restoreState } from './state.js?v=0.9.9';
-import { setupImageImport } from './ocr.js?v=0.9.9';
-import { setupScreenCapture } from './screen-capture.js?v=0.9.9';
-import { ATTRIBUTES, CHARACTER_FIELDS, COMBAT_FIELDS, PROGRESS_FIELDS } from './character-fields.js?v=0.9.9';
-import { JOBS, profileClass, classLabel, validClass } from './jobs.js?v=0.9.9';
+import { createSession, activeMilliseconds, pauseSession, resumeSession, stopSession, finishSession, fillSessionDetails, sameCharacterName, matchesCapture, MAX_LEVELS_PER_SESSION } from './session.js?v=0.10.0';
+import { experienceToNext } from './experience.js?v=0.10.0';
+import { saveProfile } from './profile.js?v=0.10.0';
+import { emptyState, restoreState } from './state.js?v=0.10.0';
+import { setupImageImport } from './ocr.js?v=0.10.0';
+import { setupScreenCapture } from './screen-capture.js?v=0.10.0';
+import { formatDuration } from './live-metrics.js?v=0.10.0';
+import { setupSessionOverlay } from './session-overlay.js?v=0.10.0';
+import { ATTRIBUTES, CHARACTER_FIELDS, COMBAT_FIELDS, PROGRESS_FIELDS } from './character-fields.js?v=0.10.0';
+import { JOBS, profileClass, classLabel, validClass } from './jobs.js?v=0.10.0';
 
 const STORAGE_KEY = 'msproject-tracker.v1';
 const $ = id => document.getElementById(id);
@@ -187,12 +189,6 @@ function renderProfileSnapshot(profile) {
     description.textContent = value;
     list.append(term, description);
   }
-}
-
-function formatDuration(ms) {
-  const seconds = Math.floor(ms / 1000);
-  return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
-    .map(part => String(part).padStart(2, '0')).join(':');
 }
 
 function updateClock() {
@@ -562,7 +558,8 @@ const startForm = $('start-form');
 startForm.elements.job.append(...Object.keys(JOBS).map(job => new Option(job, job)));
 startForm.elements.job.addEventListener('input', () => updateSpecializations(startForm.elements.specialization.value, startForm));
 setupImageImport(applyScreenValues);
-const screenCapture = setupScreenCapture(() => state.current, applyScreenValues);
+const updateOverlay = setupSessionOverlay();
+const screenCapture = setupScreenCapture(() => state.current, applyScreenValues, updateOverlay);
 $('profile-form').elements.job.addEventListener('input', () => updateSpecializations($('profile-form').elements.specialization.value));
 render();
 setInterval(updateClock, 250);
