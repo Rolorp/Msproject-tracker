@@ -1,0 +1,32 @@
+name: Research or maintenance
+description: Investigate an open question, review a patch or plan technical upkeep.
+labels: ["state:triage"]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Purpose
+      options:
+        - Research
+        - Maintenance
+    validations:
+      required: true
+  - type: textarea
+    id: question
+    attributes:
+      label: Question or trigger
+      description: Explain the decision this work should inform.
+    validations:
+      required: true
+  - type: textarea
+    id: baseline
+    attributes:
+      label: Baseline and dependencies
+      description: Include source revision, relevant release, linked issues, reuse constraints and risks.
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence and completion criteria
+      description: Describe the comparison, tests and expected deliverable. Document why a change might be unnecessary.
+    validations:
+      required: true

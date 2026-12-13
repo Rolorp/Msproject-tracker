@@ -6,7 +6,7 @@ The app is available on [GitHub Pages](https://rolorp.github.io/Msproject-tracke
 
 Source code lives on `main`. GitHub Pages serves the built files from `gh-pages`, including the OCR engine and its local model.
 
-[Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Contributing and releases](CONTRIBUTING.md)
+[Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Contributing and releases](CONTRIBUTING.md) · [Governance](PROJECT_GOVERNANCE.md) · [Resume work](AGENTS.md)
 
 The tracker supports character profiles, photo import, live screen capture and a compact session overlay. The roadmap includes SP planning and reproducible build comparisons following the MSHelper methodology.
 

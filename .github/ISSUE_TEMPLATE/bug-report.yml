@@ -1,0 +1,38 @@
+name: Bug report
+description: Report a reproducible failure or incorrect result.
+labels: [bug, "state:triage"]
+body:
+  - type: markdown
+    attributes:
+      value: This repository is public. Omit private recordings, player details and account information. Use a redacted crop only when it is safe to share.
+  - type: input
+    id: version
+    attributes:
+      label: Tracker version or test commit
+      description: Include the version shown in the footer and whether this was Pages or a local test.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Reproduction steps
+      description: Include the starting state, actions, frequency and whether a previous version worked.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual results
+      description: Give concrete values when available. Specify whether the live panel, overlay or saved result was affected.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment and capture details
+      description: Include OS, browser and device. For capture, include frame dimensions, scaling, window mode, visible panels and the diagnostic message.
+  - type: textarea
+    id: impact
+    attributes:
+      label: Impact and workaround
+      description: What can you still do? Is saved data at risk?

@@ -2,20 +2,19 @@
 
 [Tracker](README.md) · [Version history](CHANGELOG.md) · [Open issues](https://github.com/Rolorp/Msproject-tracker/issues)
 
-This plan separates work under evaluation from features already available. Priorities describe the order of investigation. They do not set release dates.
+Horizons express product direction. Use [issues](https://github.com/Rolorp/Msproject-tracker/issues) for individual tasks, [governance](PROJECT_GOVERNANCE.md) for review triggers and the changelog for shipped work.
 
-## High priority
+## Now
 
-| Work | Status | Next decision |
-| --- | --- | --- |
-| Live session overlay | Released in 0.10.0, field testing continues | Verify visibility in windowed and borderless play on Windows and macOS. Check the fallback window and compare both views after a pause or inventory update. |
-| Minimap text recognition | Released in [0.10.1](https://github.com/Rolorp/Msproject-tracker/pull/6) | Keep the catalog and video regression checks. Verify Forgotten Hollow and the Ellinia tree rooms separately when gameplay samples are available. |
-| Hybrid map recognition | Proposed | Evaluate whether a local comparison of the minimap drawing improves ambiguous reads without increasing false map changes or slowing EXP and mesos tracking. |
-| Capture diagnostics preview | Planned | Show the shared window thumbnail, the exact failed EXP or inventory crop and the time of the last confirmed value. Keep previews on the device. |
+**Identify the correct room without manual correction.** Measure remaining failures on the 0.10.1 reader, including independent gameplay samples from Forgotten Hollow and the Ellinia tree rooms. Keep existing text recognition if the proposed layout check adds false changes or excessive latency. Record the decision in [#9](https://github.com/Rolorp/Msproject-tracker/issues/9).
+
+Field testing of the released overlay continues in [#14](https://github.com/Rolorp/Msproject-tracker/issues/14). Track the first workflow review in [#12](https://github.com/Rolorp/Msproject-tracker/issues/12).
 
 ### Hybrid map recognition
 
 The current reader uses the minimap header and a local text catalog. A separate prototype would compare the drawing inside the minimap when text is uncertain or the location appears to change. The region icon can be shared by multiple rooms.
+
+Define the comparison protocol in #9 before building the prototype. Check reuse rights in #7 first.
 
 1. [Audit reference coverage and reuse permissions (#7)](https://github.com/Rolorp/Msproject-tracker/issues/7). Start with the [December coverage report](docs/data-sources.md#minimap-reference-coverage). Keep text recognition available everywhere.
 2. [Prototype local layout matching (#8)](https://github.com/Rolorp/Msproject-tracker/issues/8). Compare stable features such as platforms and outlines. Ignore moving markers. Retry conflicting evidence before replacing a confirmed label. Preserve manual entries and optional map capture.
@@ -23,14 +22,17 @@ The current reader uses the minimap header and a local text catalog. A separate 
 
 The preliminary comparison ranked the expected layout first in 11 sampled frames against 18 candidates. Four frames showed Kerning City Subway / Line 1 &lt;Area 2&gt; and seven showed Shallow Passage / Forgotten Entrance III. These two scenes cannot establish accuracy for the full catalog. Forgotten Hollow and the Ellinia tree rooms still need independent gameplay samples.
 
-## Medium priority
+## Next
+
+**Help players recover from a failed capture.** [#15](https://github.com/Rolorp/Msproject-tracker/issues/15) covers a local preview of the failed region, last confirmed time and a field-specific recovery action. Verify that recovery preserves manual corrections and confirmed values.
+
+## Later
 
 - **Session charts and history by map.** Record visits and EXP per active minute. Mark pauses and map changes, show an average and exclude transition time from map rates.
 - **SP planner.** Start with one branch and patch-verified skills. Support a fresh build and existing characters, preserve invested points and validate prerequisites before expanding to other branches.
 - **Build comparisons.** Compare alternatives against selected goals using reproducible calculations and skill interactions. Link results to observed sessions. Add enemy simulations after verifying their models.
-- **Patch review.** Track source revisions, affected profiles and results. Distinguish community measurements from verified data. Follow the [update checklist](docs/data-sources.md#patch-review).
 
-## Backlog and deferred work
+### Deferred ideas
 
 - **History and backups.** Edit saved sessions, restore exported backups and evaluate cross-device synchronization.
 - **Quickslot costs.** Start with manual potion assignments and editable prices. Then account for usage and restocking in estimated session costs.

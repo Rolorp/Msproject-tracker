@@ -1,0 +1,34 @@
+name: Feature or improvement
+description: Propose a new capability, an improvement or a UX change.
+labels: ["state:triage"]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind of change
+      options:
+        - New capability
+        - Improve an existing capability
+        - Unsure
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: Player goal and current limitation
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Proposed behavior and scope
+      description: Name affected areas and what should stay unchanged. For UX, describe loading, empty, stale and error states when relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: How would we verify the improvement?
+      description: Include an example, expected result and devices or modes to cover.
+    validations:
+      required: true
