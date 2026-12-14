@@ -21,6 +21,7 @@ export async function replayPause({ evaluate, draw, click, mode, waitFor, field,
   await wait(last + '?.before.mesos === 267790 && ' + last + '?.before.exp === 82689', 'opening checkpoint');
   assert.equal(await evaluate(prompt), '✓ Datos validados');
   if (overlay) assert.equal(await evaluate(field('pause-notice')), '✓ Datos validados');
+  const sessionId = await evaluate(current + '.id');
   const frozen = await evaluate(current + '.activeMs');
   await draw({ ...mode, expGain: true, notices: ['You have gained mesos (+4)'] });
   await new Promise(resolve => setTimeout(resolve, 300));
@@ -44,10 +45,14 @@ export async function replayPause({ evaluate, draw, click, mode, waitFor, field,
   await wait(selector('screen-pickups') + '.textContent.startsWith("4 ·")', 'only active gain');
   await click('stop');
   const form = selector('finish-form');
+  // Every layout ends with identical numbers. The previous form remains
+  // hidden until the asynchronous stop transition resets it for this run.
+  await wait(current + '?.status === "finishing" && !' + form + '.hidden', 'current finish form visible');
   await wait(form + '.elements.mesos.value === "175533" && ' + form + '.elements.exp.value === "85921"', 'finish form');
   await evaluate(form + '.requestSubmit()');
   await wait('!' + current, 'saved pause result');
   const result = await evaluate(state + '.history[0]');
+  assert.equal(result.id, sessionId);
   assert.equal(result.netMesos, 4);
   assert.match(await evaluate(selector('pause-breakdown') + '.textContent'), /Inicio de pausa · captura · Fin de pausa · captura/);
   assert.equal(result.expGained, 0);
