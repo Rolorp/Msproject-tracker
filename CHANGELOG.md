@@ -6,6 +6,8 @@ Entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Use Add
 
 ## Unreleased
 
+## [0.10.2](https://github.com/Rolorp/Msproject-tracker/tree/v0.10.2) - 2026-12-14
+
 ### Fixed
 
 - Recover verified mesos notices with extra right padding and prioritize new pickups when older EXP notices scroll up a busy window. [Issue #19](https://github.com/Rolorp/Msproject-tracker/issues/19)
