@@ -19,10 +19,16 @@ The tracker runs in the browser. The source branch contains the application in [
 ## Behavior to preserve
 
 - **Time and EXP.** Pauses exclude time from the active clock. Rates appear after one active minute. The projection uses the displayed EXP/h and [local level requirements](../dist/classic-world-exp.js). A failed read retains the previous value and its original timestamp.
-- **Mesos.** The latest verified balance minus the starting balance replaces the live estimate. Only subsequent pickups should increase it. The final calculation can include explicit transfers and consumable adjustments. See [calculations](../README.md#calculations).
+- **Mesos.** The latest verified balance minus the starting balance replaces the raw live estimate. The shared display deducts signed break changes before computing rates. Only subsequent pickups should increase it. The final calculation can include explicit transfers and consumable adjustments. See [calculations](../README.md#calculations).
 - **Map.** The reader locates the minimap visually, reads its header and compares the text with the [local catalog](../dist/map-catalog.js). The layout comparison in the [roadmap](../ROADMAP.md#hybrid-map-recognition) is a proposal. Location remains optional.
 - **Finish.** Stop the timer first. A complete capture up to two seconds old can populate the form immediately. Otherwise request a fresh read and allow missing fields to be supplied manually. An unavailable inventory must not restart the clock.
 - **Overlay.** The main tab owns the session and capture. The floating view receives display values only. Closing the overlay leaves the session running.
+
+## Pause boundaries
+
+[Pause accounting](../dist/pauses.js) keeps one open interval per session. A pending resume stays paused until confirmation. Its attempt number distinguishes retries and rejects stale frames. Pausing stops sampling notices. The reader continues only to obtain missing boundary fields. A new pickup baseline on resume absorbs already-visible notices. The inventory counter tracks raw wallet change across the session. Both live and saved calculations deduct the same signed pause totals once.
+
+[Pause controls](../dist/pause-view.js) expose manual and image entry, corrections and per-break history. Each accepted field records its source and capture time. The overlay displays a prompt or confirmation and never owns the transition. Older history remains untouched. For an older open session, previously untracked inactive time is marked for review. Avoid switching builds mid-session because older readers ignore the new pause records.
 
 ## Storage and recovery
 

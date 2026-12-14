@@ -28,7 +28,7 @@ test('recovers elapsed time from timestamps and excludes pauses', () => {
   assert.equal(activeMilliseconds(session, 61_000), 60_000);
   const paused = pauseSession(session, 61_000);
   assert.equal(activeMilliseconds(paused, 121_000), 60_000);
-  const resumed = resumeSession(paused, 121_000);
+  const resumed = resumeSession(paused, 121_000, {}, 'unchanged');
   const stopped = stopSession(resumed, 181_000);
   assert.equal(stopped.activeMs, 120_000);
   assert.equal(activeMilliseconds(stopped, 999_000), 120_000);
@@ -36,7 +36,7 @@ test('recovers elapsed time from timestamps and excludes pauses', () => {
 });
 
 test('calculates active and total rates with correct units', () => {
-  const paused = pauseSession(start(), 1_801_000);
+  const paused = pauseSession(start(), 1_801_000, final);
   const result = finishSession(stopSession(paused, 3_601_000), final);
   assert.equal(result.expGained, 600);
   assert.equal(result.netMesos, 1500);
@@ -48,7 +48,7 @@ test('calculates active and total rates with correct units', () => {
 });
 
 test('live reading preserves the last balance and uses active time at each read', () => {
-  const resumed = resumeSession(pauseSession(start(), 61_000), 121_000);
+  const resumed = resumeSession(pauseSession(start(), 61_000), 121_000, {}, 'unchanged');
   const withBalance = recordLiveProgress({}, { level: 30, exp: 200, mesos: 1500 }, resumed, 181_000);
   assert.deepEqual(withBalance.mesos, { value: 1500, capturedAt: 181_000 });
   const withoutInventory = recordLiveProgress(withBalance, { level: 30, exp: 150, expPercent: 5 }, resumed, 241_000);

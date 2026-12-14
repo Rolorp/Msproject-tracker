@@ -1,0 +1,146 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createMesosCounter, returnToPause, createSession, pauseSession, resumeSession, stopSession, finishSession, recordLiveProgress } from '../dist/session.js';
+
+import { boundaryKey, cancelResume, canSkip, openPause, pausePrompt, requestResume, setBoundary } from '../dist/pauses.js';
+import { liveMetrics } from '../dist/live-metrics.js';
+import { restoreState } from '../dist/state.js';
+
+const minute = 60_000;
+const start = () => createSession({ level: 48, exp: 590000, mesos: 100000 }, 0, 'test');
+const before = { level: 48, exp: 600000, mesos: 110000 };
+const after = { level: 49, exp: 5584, mesos: 80000 };
+const end = { level: 49, exp: 12584, mesos: 86000 };
+const pause = () => pauseSession(start(), 10 * minute, before);
+
+test('a purchase and a level-up on break change actual progress but leave farming rates intact', () => {
+  const running = resumeSession(pause(), 15 * minute, after);
+  const completed = finishSession(stopSession(running, 25 * minute), end);
+  assert.equal(completed.netMesos, 16000);
+  assert.equal(completed.expGained, 17000);
+  assert.equal(completed.mesosPerHour, 48000);
+  assert.equal(completed.expPerHour, 51000);
+  assert.equal(completed.elapsedMesosPerHour, 38400);
+  assert.equal(completed.elapsedExpPerHour, 40800);
+  assert.equal(completed.pauseTotals.exp, 10000);
+  assert.equal(completed.pauseTotals.mesos, -30000);
+  assert.equal(completed.pauseTotals.ms, 5 * minute);
+  assert.equal(recordLiveProgress({ level: 49 }, after, running, running.resumedAt).exp.rate, 60000);
+});
+
+test('finishing during a break closes it once without adding active time', () => {
+  const completed = finishSession(stopSession(pause(), 15 * minute), after);
+  assert.equal(completed.expGained, 10000);
+  assert.equal(completed.netMesos, 10000);
+  assert.equal(completed.pauses.length, 1);
+  assert.equal(completed.activeMs, 10 * minute);
+});
+
+const restore = current => restoreState(JSON.stringify({version: 1, revision: 1, history: [], current})).current;
+
+test('opening prompts are immediate and the timer stays frozen through a restored resume request', () => {
+  const opening = pauseSession(start(), 30000);
+  assert.match(pausePrompt(opening).text, /Abre el inventario ahora/);
+  const wallet = setBoundary(opening, { mesos: 0 }, 31000, 'screen');
+  assert.match(pausePrompt(wallet).text, /✓ Saldo validado/);
+  const confirmed = setBoundary(wallet, before, 32000, 'screen');
+  assert.equal(openPause(confirmed).before.mesos, 0);
+  assert.equal(pausePrompt(confirmed).text, '✓ Datos validados');
+  const pending = restore(requestResume(confirmed, 100000));
+  assert.equal(liveMetrics(pending, {}, 200000).time, '00:00:30');
+  assert.match(pausePrompt(pending).text, /para reanudar/);
+  assert.equal(setBoundary(pending, after, 99999, 'screen'), pending);
+  const cancel = cancelResume(pending);
+  assert.notEqual(boundaryKey(pending), boundaryKey(requestResume(cancel, 100001)));
+  assert.equal(cancel.pauses.length, 1);
+  assert.equal(pausePrompt(cancel).text, '✓ Datos validados');
+});
+
+test('same balance shortcut is explicit and blocked by conflicting data', () => {
+  const confirmed = pause();
+  const pending = requestResume(confirmed, 11 * minute);
+  assert.throws(() => resumeSession(pending, 12 * minute));
+  const different = setBoundary(pending, { mesos: 90000 }, 11 * minute + 1, 'screen');
+  assert.equal(canSkip(openPause(different)), false);
+  assert.throws(() => resumeSession(cancelResume(different), 12 * minute, {}, 'unchanged'));
+  const running = resumeSession(confirmed, 11 * minute, {}, 'unchanged');
+  const result = finishSession(stopSession(running, 12 * minute), end);
+  assert.equal(result.pauseTotals.exp, 0);
+  assert.equal(result.pauseTotals.mesos, 0);
+  assert.equal(result.netMesos, -14000);
+});
+
+test('late arrival requires confirmation and manual correction wins over OCR', () => {
+  const opening = pauseSession(start(), 10 * minute);
+  const late = setBoundary(opening, after, 10 * minute + 2001, 'screen');
+  assert.equal(openPause(late).before.mesos, undefined);
+  assert.equal(openPause(late).late.mesos, 80000);
+  assert.equal(canSkip(openPause(late)), false);
+  const corrected = setBoundary(late, before, 11 * minute, 'manual');
+  assert.equal(setBoundary(corrected, after, 12 * minute, 'screen'), corrected);
+  assert.equal(openPause(corrected).before.evidence.mesos.source, 'manual');
+});
+
+test('missing wallet leaves only the wallet unresolved and accepts a signed adjustment at finish', () => {
+  const incomplete = pauseSession(start(), 10 * minute, { level: 48, exp: 600000 });
+  const running = resumeSession(incomplete, 15 * minute, after, 'partial');
+  assert.equal(liveMetrics(running).mesosRate, null);
+  const stopped = stopSession(running, 25 * minute);
+  const partial = finishSession(stopped, end);
+  assert.equal(partial.mesosPerHour, null);
+  assert.equal(partial.netMesos, null);
+  assert.equal(partial.expGained, 17000);
+  assert.equal(finishSession(stopped, { ...end, 'pause-1-mesos': -30000 }).netMesos, 16000);
+  assert.throws(() => finishSession(stopped, { ...end, 'pause-1-exp': '1.2' }));
+});
+
+test('an EXP loss in a second break and an active expense are accounted for once', () => {
+  const second = pauseSession(resumeSession(pause(), 15 * minute, after), 20 * minute,
+    { level: 49, exp: 7000, mesos: 82000 });
+  const active = resumeSession(second, 21 * minute, { level: 49, exp: 5000, mesos: 85000 });
+  const completed = finishSession(stopSession(restore(active), 25 * minute),
+    { ...end, deposits: 500, withdrawals: 50, inventoryCost: 25 });
+  assert.deepEqual(completed.pauseTotals, { exp: 8000, mesos: -27000, ms: 6 * minute });
+  assert.equal(completed.expGained, 19000);
+  assert.equal(completed.netMesos, 12525);
+  assert.equal(completed.netMesos + completed.pauseTotals.mesos + 475, completed.rawMesos);
+  assert.equal(completed.expGained + completed.pauseTotals.exp, completed.rawExp);
+});
+
+test('returning from review preserves the original boundary or uses the stop reading', () => {
+  const paused = returnToPause(stopSession(pause(), 12 * minute), after);
+  assert.equal(openPause(paused).before.exp, before.exp);
+  assert.equal(paused.pauses.length, 1);
+  const stop = returnToPause(stopSession(start(), 10 * minute), before);
+  assert.equal(openPause(stop).before.mesos, before.mesos);
+  assert.equal(finishSession(stopSession(stop, 15 * minute), after).netMesos, 10000);
+});
+
+test('the displayed level and goal reflect actual progress while rates exclude the break', () => {
+  const session = resumeSession(pause(), 15 * minute, after);
+  const live = recordLiveProgress({ level: 49 }, after, session, session.resumedAt);
+  const earnings = createMesosCounter(session.initialMesos);
+  earnings.beginFrame(session.resumedAt);
+  earnings.wallet(after.mesos, session.resumedAt);
+  const view = liveMetrics(session, {live, earnings}, session.resumedAt);
+  assert.equal(view.expRate, '60.000');
+  assert.equal(view.mesosRate, '60.000');
+  assert.equal(view.gained, '10.000');
+  assert.equal(view.verified, true);
+  assert.equal(view.level, 49);
+  assert.match(view.goal, /Nivel 50/);
+  earnings.closed(session.resumedAt + 1);
+  earnings.notice(4, session.resumedAt + 2);
+  assert.equal(liveMetrics(session, { live, earnings }, session.resumedAt + 3).gained, '10.004');
+});
+
+test('old active sessions with missing pause data remain unresolved instead of guessing', () => {
+  const old = { ...start(), activeMs: 2000, resumedAt: 3500 };
+  delete old.pauses;
+  const restored = restore(old);
+  assert.equal(restored.pauses[0].duration, 1500);
+  const saved = finishSession(stopSession(restored, 5000), before);
+  assert.equal(saved.expPerHour, null);
+  assert.equal(saved.mesosPerHour, null);
+  assert.equal(saved.pauseTotals.ms, 1500);
+});

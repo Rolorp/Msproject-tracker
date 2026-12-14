@@ -1,3 +1,4 @@
+import { openPause } from './pauses.js?v=0.10.1';
 import { createOcrWorker } from './ocr-worker.js?v=0.10.1';
 import { panelPixels } from './ocr-pixels.js?v=0.10.1';
 import { PICKUP_WIDTH, PICKUP_HEIGHT, PICKUP_SEARCH_HEIGHT, parsePickupMesos, pickupRows, pickupArrivals, pickupRowBounds, pickupRowSimilarity, pickupStackCandidates } from './pickup-log.js?v=0.10.1';
@@ -55,7 +56,9 @@ export function setupPickupCapture(onCount, onWalletOpen) {
     owner.total += amount;
     owner.count++;
     owner.lastPickupAt = Math.max(owner.lastPickupAt ?? 0, at);
-    owner.earnings.notice(amount, at);
+    // A job from a previous interval may still finish. Preserve its audit
+    // count without crediting it to the newly opened interval.
+    if (!owner.frozen && at >= (owner.intervalAt ?? 0)) owner.earnings.notice(amount, at);
     onCount?.();
   }
 
@@ -402,6 +405,25 @@ export function setupPickupCapture(onCount, onWalletOpen) {
       if (!run && worker && !processing) { worker.terminate(); worker = null; }
     }
     const running = session?.status === 'running';
+    if (run && session.pauses?.length) {
+      const pause = openPause(session);
+      const point = pause?.before ?? session.pauses.at(-1).after;
+      const at = pause?.startedAt ?? session.resumedAt;
+      run.frozen = !running;
+      if (running) run.intervalAt = session.resumedAt;
+      // Anchor exactly once per boundary. Further scans still reconcile by
+      // their own capture timestamp, even after moving the inventory.
+      if (at != null && point.mesos != null &&
+          (run.anchorAt !== at || run.anchorValue !== point.mesos || run.anchorIndex !== session.pauses.length)) {
+        run.anchorAt = at;
+        run.anchorValue = point.mesos;
+        run.anchorIndex = session.pauses.length;
+        run.earnings = createMesosCounter(session.initialMesos);
+        run.earnings.beginFrame(at);
+        run.earnings.wallet(point.mesos, at);
+        if (running) run.earnings.closed(at);
+      }
+    }
     const feed = running && nextRegions ? nextVideo : null;
     if (feed === video && nextRegions === regions && (feed ? timer !== undefined : timer === undefined)) return;
     if (running && run && (video || run.lastFrameAt)) run.incomplete = true;

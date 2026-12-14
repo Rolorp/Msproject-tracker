@@ -743,3 +743,16 @@ dialog::backdrop {
     transition:filter .15s ease;
   }
 }
+
+#pause-actions { text-align:center; margin-top:.85rem }
+#pause-prompt { color:#ffd183; font-size:.95rem; margin:.4rem auto; max-width:32ch }
+#pause-prompt[data-valid="true"] { color:var(--accent) }
+#skip-description { margin:0 }
+#pause-panel { margin-top:1.2rem }
+#pause-entry, #pause-adjustments, #result-pauses { margin-top:1rem; border-top:1px solid var(--line); padding-top:1rem }
+#pause-entry summary, #pause-adjustments summary, #result-pauses summary { color:var(--accent); cursor:pointer }
+#pause-corrections .field-row { margin-bottom:.8rem }
+#pause-breakdown p { font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
+#pause-help { white-space:pre-line }
+#pause-actions button, #pause-panel button, #timer-controls button { max-width:100%; overflow-wrap:anywhere }
+#timer-controls { flex-wrap:wrap }

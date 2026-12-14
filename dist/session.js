@@ -1,3 +1,4 @@
+import { startPause, closePause, openPause, pauseTotals, summarizePauses } from './pauses.js?v=0.10.1';
 import { profileClass, validClass } from './jobs.js?v=0.10.1';
 import { experienceToNext, knownExperienceBetween, canKeepLevel } from './experience.js?v=0.10.1';
 
@@ -47,6 +48,7 @@ export function createSession(data, now, id, profile = null) {
     startedAt: now,
     resumedAt: now,
     activeMs: 0,
+    pauses: [],
     status: 'running',
     profileId: profile?.id ?? null,
     characterSnapshot
@@ -113,8 +115,9 @@ export function recordLiveProgress(previous, values, session, capturedAt) {
   next.level = level;
   const crossed = knownExperienceBetween(session.initialLevel, level);
   const validInitialExp = !crossed || session.initialExp < experienceToNext(session.initialLevel);
-  next.exp = { value: exp, level, capturedAt, rate: crossed !== undefined && validInitialExp && hours > 0
-    ? (exp - session.initialExp + crossed) / hours : null };
+  const excluded = pauseTotals(session).exp;
+  next.exp = { value: exp, level, capturedAt, rate: crossed !== undefined && validInitialExp && hours > 0 && excluded != null
+    ? (exp - session.initialExp + crossed - excluded) / hours : null };
   return next;
 }
 
@@ -125,14 +128,20 @@ export function freshFinishReading(reading, endedAt) {
     ? reading : null;
 }
 
-export function pauseSession(session, now) {
+export function pauseSession(session, now, values, source) {
   if (session.status !== 'running') throw new Error('La sesión debe estar en curso.');
-  return { ...session, activeMs: activeMilliseconds(session, now), resumedAt: null, status: 'paused' };
+  return startPause({ ...session, activeMs: activeMilliseconds(session, now) }, now, values, source);
 }
 
-export function resumeSession(session, now) {
+export function resumeSession(session, now, values, mode) {
   if (session.status !== 'paused') throw new Error('La sesión debe estar pausada.');
-  return { ...session, resumedAt: now, status: 'running' };
+  return { ...closePause(session, now, values, mode), resumedAt: now, status: 'running' };
+}
+
+export function returnToPause(session, values) {
+  if (session.status !== 'finishing') throw new Error('Finaliza el cronómetro primero.');
+  const { endedAt, ...rest } = session;
+  return openPause(rest) ? { ...rest, status: 'paused' } : startPause(rest, endedAt, values, 'finish');
 }
 
 export function stopSession(session, now) {
@@ -165,22 +174,30 @@ export function finishSession(session, data) {
   if (requirements.length && session.initialExp >= requirements[0]) {
     throw new Error('La EXP inicial debe ser menor que la requerida para superar ese nivel.');
   }
-  const expGained = finalExp - session.initialExp + requirements.reduce((sum, value) => sum + value, 0);
-  const netMesos = finalMesos - session.initialMesos - externalDeposits + externalWithdrawals - inventoryCost;
-  if (!Number.isSafeInteger(expGained) || !Number.isSafeInteger(netMesos)) {
+  const closed = openPause(session)
+    ? closePause(session, session.endedAt, { level: finalLevel, exp: finalExp, mesos: finalMesos }, 'partial', 'finish')
+    : session;
+  const summary = summarizePauses({ ...closed, pauses: closed.pauses ?? [] }, data, requirements);
+  const excluded = summary.pauseTotals;
+  const rawExp = finalExp - session.initialExp + requirements.reduce((sum, value) => sum + value, 0);
+  const rawMesos = finalMesos - session.initialMesos;
+  const expGained = excluded.exp == null ? null : rawExp - excluded.exp;
+  const netMesos = excluded.mesos == null ? null :
+    rawMesos - excluded.mesos - externalDeposits + externalWithdrawals - inventoryCost;
+  if ([rawExp, rawMesos, expGained, netMesos].some(value => value != null && !Number.isSafeInteger(value))) {
     throw new Error('Los valores exceden el rango de cálculo admitido.');
   }
-  const hours = session.activeMs / 3_600_000;
   const elapsedMs = Math.max(session.activeMs, session.endedAt - session.startedAt);
+  const rate = (value, ms) => value == null ? null : value * 3_600_000 / ms;
   return {
-    ...session, status: 'completed', finalLevel, finalExp, finalMesos,
+    ...session, ...summary, status: 'completed', finalLevel, finalExp, finalMesos,
     ...(data.pickupSummary ? { pickupSummary: data.pickupSummary } : {}),
     externalDeposits, externalWithdrawals, inventoryCost, expRequirements: requirements,
-    expGained, netMesos, elapsedMs,
-    expPerHour: expGained / hours,
-    mesosPerHour: netMesos / hours,
-    elapsedExpPerHour: expGained * 3_600_000 / elapsedMs,
-    elapsedMesosPerHour: netMesos * 3_600_000 / elapsedMs
+    expGained, netMesos, rawExp, rawMesos, elapsedMs,
+    expPerHour: rate(expGained, session.activeMs),
+    mesosPerHour: rate(netMesos, session.activeMs),
+    elapsedExpPerHour: rate(expGained, elapsedMs),
+    elapsedMesosPerHour: rate(netMesos, elapsedMs)
   };
 }
 

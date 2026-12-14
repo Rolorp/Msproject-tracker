@@ -20,6 +20,9 @@ function mount(doc) {
   return metrics => {
     const { expAge, mesosAge, verified, progress, warmupSeconds } = metrics;
     set('state', metrics.status);
+    field('pause-notice').hidden = !metrics.pause;
+    field('pause-notice').dataset.valid = String(!!metrics.pause?.valid);
+    set('pause-notice', metrics.pause?.text ?? '');
     field('state').dataset.live = String(metrics.status === 'En vivo');
     field('state').title = metrics.detail;
     set('clock', metrics.time);

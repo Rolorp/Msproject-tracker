@@ -416,6 +416,12 @@ async function runSyntheticReplay(evaluate) {
         assert.deepEqual(values, { level: '46', exp: '82689', mesos: '267790', character: 'MaplePilot7',
           job: 'Magician', specialization: 'Wizard (Fire/Poison)',
           map: mode.clippedMap ? 'Shallow Passage · Forgotten Entrance III' : mode.longMap ? 'Victoria Road · The Field Up North of Ellinia' : 'Victoria Road · Kerning City', mapConfirmed: true }, label);
+        if (process.argv.includes('--pauses')) {
+          const { replayPause } = await import('./replay-pauses.mjs');
+          await replayPause({ evaluate, draw, click, mode, waitFor, field, overlay });
+          console.log(label + ' · pause, resume, rates and saved totals verified');
+          continue;
+        }
         if (width === 2560) {
           await waitFor(() => evaluate('!document.getElementById("screen-read").disabled'), `${label} ready to move inventory`);
           await draw({ ...mode, walletX: 183, amount: '174,370' });
@@ -522,7 +528,7 @@ async function runSyntheticReplay(evaluate) {
         }
         console.log(`${label} · EXP, name, map, and balance verified${width === 2560 ? ' · +4 notices, inventory reconciliation, and 85,921 EXP with level covered' : ''}${width === 2560 && slow ? ' · frames at least 1.15 s apart' : ''}`);
       } catch (error) {
-        const status = await evaluate(`['screen-review', 'screen-pickups', 'screen-pickups-status']
+        const status = await evaluate(`['screen-review', 'screen-pickups', 'screen-pickups-status','pause-prompt','screen-status','message']
           .map(id => document.getElementById(id).textContent)`);
         console.error(label, await read(), status);
         throw error;

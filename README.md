@@ -78,7 +78,7 @@ In desktop Chrome or Edge, click **Compartir ventana** (Share window) and select
 
 During a session, the reader checks the bottom bar's EXP number every few seconds. Pending reads preserve the last confirmed number and capture timestamp. When two reads confirm a level-up, the EXP rate updates using the local table requirements. The rate uses active time through the last confirmed read.
 
-**Mesos netos de la sesión** (Session net mesos) shows the balance change since the start. With the inventory closed, the tracker sums pickup notices at the right edge. Reading the inventory reconciles the total to **current balance minus starting balance**. Closing it resumes counting from there. Purchases and sales also change the balance.
+**Mesos netos de la sesión** (Session net mesos) shows the balance change during active play. With the inventory closed, the tracker sums pickup notices at the right edge. Reading the inventory reconciles the total to **current balance minus starting balance minus signed break changes**. Closing it resumes counting from there. Purchases and sales also change the balance.
 
 The label changes from **Estimado por avisos** (Estimated from notices) to **Confirmado por inventario** (Confirmed by inventory) when the balance is read. Reopening the inventory in the same position triggers a read of the recognized cell. Moving it can require a few seconds of full-window searching. Keep the balance visible until confirmation appears.
 
@@ -95,6 +95,16 @@ Diagnostics identify pending character fields. The reader searches the bottom ba
 The tracker validates street and map names against a local copy from OSMS Data Explorer (@ohmi), whose compilation is licensed under CC BY 4.0. Matching street and map names discard preceding noise characters. For maps outside the catalog, the reader preserves extracted text. Game names belong to Nexon. [Local names](dist/map-labels.js) · [OSMS Data Explorer](https://osmsdataexplorer.com/) · [Compilation license](https://osmsdataexplorer.com/data/api/v1/LICENSE)
 
 Tracker references were reviewed on December 12, 2026. The December 9 OSMS edition contains 396 map records and 377 unique street/name combinations, adding 18 combinations to the previous copy. Its skill catalog includes the four playable branches and ten second-job specializations used by the tracker. All 99 local EXP requirements match the msxp table, which still cites the November 17 client as its source. [OSMS metadata](https://osmsdataexplorer.com/data/api/v1/meta.json) · [Skill classes](https://osmsdataexplorer.com/data/api/v1/skills.json) · [EXP table](https://msxp.pages.dev/exp-table)
+
+### Taking a break
+
+Click **Pausar** to stop active time immediately. Open the inventory as soon as the prompt appears. EXP comes from the HUD. Wait for **✓ Datos validados** in the tracker or overlay before changing your balance or progress. A late reading asks for confirmation because it might already include a purchase. Use **Revisar o completar datos** to correct it or enter earlier values from an image.
+
+Click **Reanudar** with the inventory open. The timer resumes automatically once both readings are complete. **Reanudar sin cambios** is an explicit declaration that neither EXP nor mesos changed. The tracker hides this shortcut on conflicting readings. You can finish directly from pause. If a boundary was missed, enter the signed break change under **Revisar variaciones de las pausas** at finish. An unresolved change leaves its corresponding result pending.
+
+The results and CSV include break changes separately. Enter transfers and inventory costs for active play only. Raw start-to-finish changes remain available for comparison. Time-based rates always use the active gains. Selecting total time includes breaks only in the duration.
+
+### Finishing
 
 Clicking **Finalizar** (Finish) freezes the timer. A complete level, EXP, and balance capture up to two seconds old is reused. Otherwise, another read runs with the timer stopped. If mesos are missing, the final field displays a prompt and capture continues searching automatically. Open the inventory or enter mesos manually. Click **Calcular y guardar** (Calculate and save) to record the session or **Cancelar sesión sin guardar** (Cancel session without saving) to discard it. Capture can be stopped in the app or browser. Reloading requests capture permission again. OCR runs in the browser, and history stores confirmed values. Photos can also complete or correct fields before saving.
 
@@ -118,9 +128,9 @@ The table stores one requirement per line to support patch comparisons in Git. E
 
 To verify that version's curve, levels 1–5 have fixed values. For levels 6–50, the formula is `b × (b + 19)`, where `b` is the integer part of `level² / 3`. For levels 51–89, multiply the previous requirement by `1.0548`, and for levels 90–99 by `2.1`. Both ranges discard fractional parts at every step. When a patch changes the curve, update the affected values and the reference in the file.
 
-Net mesos equal final balance minus starting balance, minus external deposits, plus external withdrawals, minus the cost of inventory consumables used during the session. Purchases paid during the session already reduce the balance and are counted once. The result measures the adjusted net balance change, including sales collected during that period. Items awaiting sale are outside this calculation.
+Net mesos equal final balance minus starting balance, minus signed break changes, minus external deposits, plus external withdrawals, minus the cost of inventory consumables used during the session. Purchases paid during the session already reduce the balance and are counted once. The result measures the adjusted net balance change, including sales collected during that period. Items awaiting sale are outside this calculation.
 
-Each hourly rate equals the gain multiplied by 3,600,000 and divided by duration in milliseconds. History shows active-time rates. The detail view also offers total time.
+Subtract signed EXP changes during breaks, including any levels crossed. Each hourly rate equals the gain multiplied by 3,600,000 and divided by duration in milliseconds. History shows active-time rates. The detail view also offers total time.
 
 ## Verification
 
