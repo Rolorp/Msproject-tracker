@@ -26,7 +26,7 @@ node scripts/replay-capture.mjs --pauses --overlay
 node scripts/replay-capture.mjs --manual-pauses
 ```
 
-The synthetic matrix uses fullscreen and shifted layouts at 720p, 1080p, 1440p and 2160p. The overlay case runs at 1440p. Check real window stacking and OS permissions separately. For local gameplay videos use the [video commands and expected sequences](capture-audit-and-plan.md#verification-procedure). Keep recordings outside the repository.
+The synthetic matrix uses fullscreen and shifted layouts at 720p, 1080p, 1440p and 2160p. The standard replay checks the overlay at 1440p. The pause replay checks it at every resolution when invoked with `--overlay`. Check real window stacking and OS permissions separately. For local gameplay videos use the [video commands and expected sequences](capture-audit-and-plan.md#verification-procedure). Keep recordings outside the repository.
 
 | Case | Expected observation |
 | --- | --- |

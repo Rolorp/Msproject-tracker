@@ -161,6 +161,13 @@ export function preparePauseAdjustments(session) {
   }
 }
 
+function pointSource(point) {
+  const sources = { screen: 'captura', manual: 'manual', finish: 'formulario final' };
+  const labels = pointFields.map(key => sources[point?.evidence?.[key]?.source] ?? 'pendiente');
+  if (new Set(labels).size === 1) return labels[0];
+  return ['nivel', 'EXP', 'mesos'].map((field, i) => field + ' ' + labels[i]).join(', ');
+}
+
 export function renderPauseResults(result) {
   const root = $('pause-breakdown');
   root.replaceChildren();
@@ -179,6 +186,12 @@ export function renderPauseResults(result) {
     const note = Object.keys(item.overrides).length ? ' · Corrección manual' :
       item.unchanged ? ' · Sin cambios' : '';
     line(title + ' · ' + formatDuration(duration) + note, item.change.exp, item.change.mesos);
+    if (!item.legacy && !item.unchanged) {
+      const source = document.createElement('p');
+      source.className = 'form-hint';
+      source.textContent = 'Inicio de pausa · ' + pointSource(item.before) + ' · Fin de pausa · ' + pointSource(item.after);
+      root.append(source);
+    }
     for (const entry of item.notes) {
       const row = document.createElement('p');
       row.className = 'form-hint';

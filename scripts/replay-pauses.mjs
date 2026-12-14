@@ -49,6 +49,7 @@ export async function replayPause({ evaluate, draw, click, mode, waitFor, field,
   await wait('!' + current, 'saved pause result');
   const result = await evaluate(state + '.history[0]');
   assert.equal(result.netMesos, 4);
+  assert.match(await evaluate(selector('pause-breakdown') + '.textContent'), /Inicio de pausa · captura · Fin de pausa · captura/);
   assert.equal(result.expGained, 0);
   assert.equal(result.pauseTotals.mesos, -92261);
   assert.equal(result.pauseTotals.exp, 3232);
@@ -109,6 +110,7 @@ export async function replayManualPause(evaluate, waitFor) {
   assert.equal(result.pauseTotals.ms, 360000);
   assert.equal(result.pauses[0].notes[0].mesos, 5000);
   assert.match(await evaluate("document.getElementById('pause-breakdown').textContent"), /Recompensa de quest/);
+  assert.match(await evaluate("document.getElementById('pause-breakdown').textContent"), /Inicio de pausa · manual · Fin de pausa · manual/);
   const csv = await evaluate(`(async () => {
     let exported;
     URL.createObjectURL = blob => { exported = blob; return 'blob:example'; };

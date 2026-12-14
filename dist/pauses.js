@@ -25,7 +25,8 @@ export function pausePrompt(session) {
   const point = boundaryPoint(pause);
   const ready = complete(point) && (!resuming(pause) || complete(pause.before));
   const balance = point.mesos != null;
-  const missing = point.level == null ? 'Nivel pendiente' : 'EXP pendiente';
+  const missing = point.level == null && point.exp == null ? 'Nivel y EXP pendientes'
+    : point.level == null ? 'Nivel pendiente' : 'EXP pendiente';
   const text = pause.late ? '⚠ Confirma los datos iniciales de la pausa en el tracker'
     : ready ? '✓ Datos validados'
     : complete(point) ? '⚠ Faltan datos del inicio de la pausa'

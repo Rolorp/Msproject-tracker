@@ -42,7 +42,7 @@ test('opening prompts are immediate and the timer stays frozen through a restore
   const opening = pauseSession(start(), 30000);
   assert.match(pausePrompt(opening).text, /Abre el inventario ahora/);
   const wallet = setBoundary(opening, { mesos: 0 }, 31000, 'screen');
-  assert.match(pausePrompt(wallet).text, /✓ Saldo validado/);
+  assert.equal(pausePrompt(wallet).text, '✓ Saldo validado · Nivel y EXP pendientes');
   const confirmed = setBoundary(wallet, before, 32000, 'screen');
   assert.equal(openPause(confirmed).before.mesos, 0);
   assert.equal(pausePrompt(confirmed).text, '✓ Datos validados');
@@ -157,4 +157,18 @@ test('one quest can explain both amounts without crediting the reward twice', ()
   assert.deepEqual(detailed.pauses[0].remaining, { exp: 0, mesos: 0 });
   assert.deepEqual(detailed.pauses[0].notes, [quest]);
   assert.throws(() => finishSession(stopped, { ...end, pauseNotes: { 1: [{reason: 'quest', exp: 0.1}] } }));
+});
+
+test('an unchanged break cannot shorten the live one-minute warm-up', () => {
+  const paused = pauseSession(start(), 30000, before);
+  const resumed = resumeSession(paused, 300000, {}, 'unchanged');
+  const live = recordLiveProgress({}, before, resumed, 330000);
+  const context = { live, earnings: { value: 10000, verified: true } };
+  const warming = liveMetrics(resumed, context, 329999);
+  assert.equal(warming.warmupSeconds, 1);
+  assert.equal(warming.expRate, null);
+  assert.equal(warming.mesosRate, null);
+  const ready = liveMetrics(resumed, context, 330000);
+  assert.equal(ready.expRate, '600.000');
+  assert.equal(ready.mesosRate, '600.000');
 });
