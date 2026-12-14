@@ -400,6 +400,12 @@ async function runSyntheticReplay(evaluate) {
   const overlay = process.argv.includes('--overlay');
   const pip = 'window.documentPictureInPicture.window';
   const field = id => `${pip}?.document.getElementById("${id}")?.textContent`;
+  // The original matrix steps the shifted layout and streams fullscreen.
+  // Override either axis to distinguish delivery loss from rapid notices.
+  const delivery = cliValue('--delivery');
+  const cadence = cliValue('--cadence');
+  if (delivery && !['continuous', 'stepped'].includes(delivery)) throw new Error('Use --delivery=continuous or stepped');
+  if (cadence && !['fast', 'slow'].includes(cadence)) throw new Error('Use --cadence=fast or slow');
   const resolutions = [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160]];
   const requestedWidths = process.argv.slice(2).filter(argument => /^\d+$/.test(argument));
   for (const [width, height] of resolutions) {
@@ -407,7 +413,10 @@ async function runSyntheticReplay(evaluate) {
     for (const windowed of [false, true]) {
       const mode = { width, height, windowed, longMap: width === 2560, clippedMap: width === 2560 && windowed };
       const label = `${width}×${height} ${windowed ? 'shifted window' : 'fullscreen'}`;
-      const slow = windowed || process.argv.includes('--slow');
+      const defaultSlow = windowed || process.argv.includes('--slow');
+      const stepped = delivery ? delivery === 'stepped' : defaultSlow;
+      const slow = cadence ? cadence === 'slow' : defaultSlow;
+      const noticeInterval = slow ? 1150 : 240;
       await evaluate('document.getElementById("start-form").reset()');
       await draw({ ...mode, walletX: windowed ? 977 : 532, amount: '267,790' });
       await click('screen-share');
@@ -446,22 +455,22 @@ async function runSyntheticReplay(evaluate) {
           }
           await draw({ ...mode, notices: [] });
           await delay(500);
-          if (slow) await evaluate('window.setReplayFrameInterval(0)');
-          if (slow && !windowed) await evaluate('window.suspendPresentation = true');
+          if (stepped) await evaluate('window.setReplayFrameInterval(0)');
+          if (stepped && !windowed) await evaluate('window.suspendPresentation = true');
           const notices = [];
           for (const line of ['You received EXP (+2)', 'You received EXP (+2)', 'You have gained mesos (+4)',
             'Snail Shell x1 earned. (Etc)', 'You have gained mesos (+4)']) {
-            if (slow) await delay(1150);
+            if (stepped) await delay(noticeInterval);
             notices.push(line);
             await draw({ ...mode, notices, hideLevel: true, expGain: true });
-            if (slow) await evaluate('window.pushReplayFrame()');
-            else await delay(240);
+            if (stepped) await evaluate('window.pushReplayFrame()');
+            else await delay(noticeInterval);
           }
           await waitFor(() => evaluate('document.getElementById("screen-pickups").textContent === "8"'),
             `${label} with two +4 notices`);
           await delay(800);
           assert.equal(await evaluate('document.getElementById("screen-pickups").textContent'), '8', `${label} without duplicating visible notices`);
-          if (slow) await evaluate('window.setReplayFrameInterval(65)');
+          if (stepped) await evaluate('window.setReplayFrameInterval(65)');
           await evaluate('window.suspendPresentation = false');
           await waitFor(() => evaluate('!document.getElementById("screen-read").disabled'), 'reader available');
           await click('screen-read');
@@ -527,9 +536,12 @@ async function runSyntheticReplay(evaluate) {
           }
           assert.equal(saved.pickupSummary.mesos, 12);
           assert.equal(saved.pickupSummary.notices, 3);
-          if (slow) assert.equal(saved.pickupSummary.partial, true, 'video gaps are recorded');
+          if (stepped && slow) assert.equal(saved.pickupSummary.partial, true, 'video gaps are recorded');
         }
-        console.log(`${label} · EXP, name, map, and balance verified${width === 2560 ? ' · +4 notices, inventory reconciliation, and 85,921 EXP with level covered' : ''}${width === 2560 && slow ? ' · frames at least 1.15 s apart' : ''}`);
+        const pickups = width === 2560
+          ? ` · +4 notices, inventory reconciliation, and 85,921 EXP with level covered · ${stepped ? 'stepped' : 'continuous'}, ${noticeInterval} ms notice interval`
+          : '';
+        console.log(`${label} · EXP, name, map, and balance verified${pickups}`);
       } catch (error) {
         const status = await evaluate(`['screen-review', 'screen-pickups', 'screen-pickups-status','pause-prompt','screen-status','message']
           .map(id => document.getElementById(id).textContent)`);

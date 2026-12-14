@@ -1,10 +1,10 @@
-import { openPause } from './pauses.js?v=0.10.1';
-import { createOcrWorker } from './ocr-worker.js?v=0.10.1';
-import { panelPixels } from './ocr-pixels.js?v=0.10.1';
-import { PICKUP_WIDTH, PICKUP_HEIGHT, PICKUP_SEARCH_HEIGHT, parsePickupMesos, pickupRows, pickupArrivals, pickupRowBounds, pickupRowSimilarity, pickupStackCandidates } from './pickup-log.js?v=0.10.1';
-import { isWalletVisible } from './ocr-image.js?v=0.10.1';
-import { createMesosCounter } from './session.js?v=0.10.1';
-import { locatePickupNotices, followPickupNotices } from './pickup-notices.js?v=0.10.1';
+import { openPause } from './pauses.js?v=0.10.2';
+import { createOcrWorker } from './ocr-worker.js?v=0.10.2';
+import { panelPixels } from './ocr-pixels.js?v=0.10.2';
+import { PICKUP_WIDTH, PICKUP_HEIGHT, PICKUP_SEARCH_HEIGHT, parsePickupMesos, pickupRows, pickupArrivals, pickupRowBounds, pickupRowSimilarity, pickupStackCandidates, preferredPickupBand } from './pickup-log.js?v=0.10.2';
+import { isWalletVisible } from './ocr-image.js?v=0.10.2';
+import { createMesosCounter } from './session.js?v=0.10.2';
+import { locatePickupNotices, followPickupNotices, matchNoticeAmount } from './pickup-notices.js?v=0.10.2';
 
 const SAMPLE_MS = 75;
 const MAX_QUEUE = 24;
@@ -83,16 +83,8 @@ export function setupPickupCapture(onCount, onWalletOpen) {
       const pixels = panelPixels(source, { ...box, x0: line.x + left, x1: PICKUP_WIDTH - margin },
         { invert: true, whiteText: true, blackPoint, height: 64 });
       const { data } = await worker.recognize(pixelsToCanvas(pixels));
-      const match = data.text.trim().match(/^(?:\(\+)?(\d+(?:[,.]\d{3})*)\s*\)$/);
-      if (!match) continue;
-      const digits = match[1].replace(/[,.]/g, '');
-      const expected = digits.length * 7 + (match[1].length - digits.length) * 3 + 5;
-      const padding = PICKUP_WIDTH - box.x0 - expected;
-      if (padding < 0 || padding > 6) continue;
-      const amount = Number(digits);
-      if (!Number.isSafeInteger(amount) || amount <= 0) continue;
-      if (votes.has(amount) && votes.get(amount) !== left) return amount;
-      votes.set(amount, left);
+      const amount = matchNoticeAmount(source, line, data.text, left, votes);
+      if (amount !== undefined) return amount;
     }
   }
 
@@ -343,8 +335,7 @@ export function setupPickupCapture(onCount, onWalletOpen) {
               top: searchTops.find(previous => Math.abs(previous - top) < 3) ?? top,
               fixed: fixedTops.findIndex(known => Math.abs(known - top) < 3)
             }));
-            const best = candidates[0];
-            if (best) layout.preferredBand = best.fixed >= 0 ? best.fixed : `search:${best.top}`;
+            layout.preferredBand = preferredPickupBand(candidates, searchTops, layout.preferredBand);
             // Keep sampling plausible positions while their OCR jobs run.
             // A second notice may arrive before the first confirms the layout.
             const discovered = candidates.filter(candidate => candidate.fixed < 0).map(candidate => candidate.top);

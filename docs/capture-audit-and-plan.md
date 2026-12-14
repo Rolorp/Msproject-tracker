@@ -192,3 +192,38 @@ node scripts/replay-capture.mjs --slow --overlay
 ```
 
 In the reference run the synthetic catalog improved from 373/377 to 377/377. The subway video passed 10/10 samples and the forest video improved from 22/23 to 23/23. Separately, five full-frame replays through the share-window form populated the expected locations, including the forest frame at 15 seconds. The tests use Chromium on Linux. Exact OCR output can vary with video decoding and font rendering.
+
+## Pickup notices with extra right padding
+
+[Issue #19](https://github.com/Rolorp/Msproject-tracker/issues/19) reproduced a zero count on the 0.10.1 reader in the synthetic 2560×1440 fullscreen replay. The synthetic scene adds a dark border after the session starts. The sampled right boundary changed from 2,560 to 2,544 on the next HUD scan. The first burst could arrive before that scan.
+
+Temporary tracing confirmed delivery of the empty background and all five notice updates in a failing run. The same pickup moved from row center 146 to 131 and then 116 in the normalized crop. A second pickup appeared at 146 with a separate identity. OCR returned `4)` and `(+4)` for each event. The old width check rejected both before counting. The suffix started at 159 in a 240-pixel crop, leaving 17 pixels beyond the predicted end of a one-digit amount. The limit was six.
+
+The [OCR fallback](../dist/pickup-notices.js) retains the normal width check. For larger margins it requires agreement between the narrow digits-and-parenthesis crop and the wider crop including `(+`. At least two rows must have bright strokes near the predicted closing parenthesis. Any bright stroke farther right vetoes the result, since a missing digit could otherwise look like extra space. The regular game-font matcher, duplicate detection and inventory reconciliation are unchanged.
+
+### Shifted window and a full OCR queue
+
+The fast shifted-window fixture uses the general text reader. Two traces at 73618e5 showed that a scrolling EXP line won the contrast comparison at offsets 40, 25 and 10 while the live bottom row remained at 69. The 24-job queue filled and discarded the second pickup at 69. [Band selection](../dist/pickup-log.js) now favors a candidate seen at the same position in successive updates, keeping a previously preferred candidate while it is still visible. The queue stays bounded. A candidate still needs a recognized pickup before its band is confirmed.
+
+A separate trace skipped an intermediate frame. The first +4 had moved up one row and OCR returned `You have gained mesas (+4)`. The reader accepts this spelling only with the full sentence and a closed positive amount. [Regression tests](../test/pickup-log.test.js) replay the observed candidate order and cover partial labels, malformed amounts and a change of position.
+
+### Inventory reopened during a scan
+
+In a shifted 1440p window, a retry started at 30,516 ms with the inventory closed. The inventory reopened at 31,342 ms. The callback ignored the transition because the reader was busy until 36,428 ms. By then the five-second automatic refresh deadline had passed.
+
+[Screen capture](../dist/screen-capture.js) now remembers one pending opening per connection. The old scan yields at its next cancellation check. A fresh frame uses the same worker after the existing 100 ms video delay. A queued final review takes precedence. The replay still requires a balance refresh within five seconds without a manual read.
+
+### Reproduce independently
+
+Use the [replay script](../scripts/replay-capture.mjs) after building. Both layouts run for each command. Vary one axis at a time when investigating a failure.
+
+```sh
+node scripts/replay-capture.mjs 2560 --delivery=continuous --cadence=fast
+node scripts/replay-capture.mjs 2560 --delivery=continuous --cadence=slow
+node scripts/replay-capture.mjs 2560 --delivery=stepped --cadence=fast
+node scripts/replay-capture.mjs 2560 --delivery=stepped --cadence=slow
+```
+
+Continuous mode keeps the video heartbeat. Stepped mode explicitly requests each notice frame. Fast and slow request delays of 240 and 1,150 ms respectively. Scheduling can make the actual gaps longer. Without overrides, the shifted window uses slow stepped delivery and fullscreen uses fast continuous delivery. `--slow` selects slow stepped delivery for both.
+
+Expect two distinct +4 pickups, a stable total of 8 on held frames, then 1,159 after inventory reconciliation and 1,163 after the next notice. Verify the saved result and rerun the [two private recordings](#verification-procedure). A synthetic failure alone cannot measure live loss rates.

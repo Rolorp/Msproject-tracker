@@ -1,7 +1,7 @@
-import { pauseSession, resumeSession } from './session.js?v=0.10.1';
+import { pauseSession, resumeSession } from './session.js?v=0.10.2';
 import { boundaryKey, boundaryPoint, cancelResume, canSkip, complete, openPause, pauseChange,
-  pausePrompt, pointFields, reasons, requestResume, resuming, setBoundary } from './pauses.js?v=0.10.1';
-import { formatDuration } from './live-metrics.js?v=0.10.1';
+  pausePrompt, pointFields, reasons, requestResume, resuming, setBoundary } from './pauses.js?v=0.10.2';
+import { formatDuration } from './live-metrics.js?v=0.10.2';
 
 const $ = id => document.getElementById(id);
 const signed = new Intl.NumberFormat('es', { signDisplay: 'exceptZero' });

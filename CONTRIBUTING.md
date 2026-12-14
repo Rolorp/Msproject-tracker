@@ -22,6 +22,13 @@ Start with the [resume checklist](AGENTS.md) and [review policy](PROJECT_GOVERNA
 
 ## Publish and back up a release
 
+Owner approval to merge a player-facing feature or fix also authorizes the release and backup in the same task unless the owner specifies otherwise. Apply this rule once per approved change or batch. Documentation, governance and release preparation merges do not trigger another release.
+
+1. Confirm the tested revision and CI. Check the pending changes on main against the approved scope. Fetch both branches and tags, verify the current Pages recovery point and create a pre-release bundle.
+2. Use a release PR to update the package version, lockfile, app version, cache keys and changelog. Merge after checks pass. Build the approved source with locked dependencies.
+3. Publish and verify the hosted version and changed assets against the build. Verify both annotated tags on the remote. If verification fails, investigate and restore the previous verified deployment when needed.
+4. Save a bundle containing the updated branches and tags. Verify it and test recovery in a clean directory. Link the commits, verification results and remaining issues in GitHub. Give the owner the live URL and backup.
+
 Publish the contents of `dist/`, including `vendor/`, to `gh-pages` to distribute a release. Check the Pages deployment and served files. Tag the source commit with a version and the served commit with the corresponding tag under `pages/`. Use new tags for every release, including data-only updates.
 
 The first stable reference under this workflow is `v0.9.9`, with the December 9 catalog, and its deployment is `pages/v0.9.9`. To back up both branches, their tags, and history elsewhere, run from the updated repository.

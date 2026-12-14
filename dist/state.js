@@ -1,4 +1,4 @@
-import { startPause } from './pauses.js?v=0.10.1';
+import { startPause } from './pauses.js?v=0.10.2';
 
 export function emptyState() {
   return { version: 1, revision: 0, current: null, history: [], profiles: [] };

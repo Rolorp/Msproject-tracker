@@ -14,6 +14,13 @@ Entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Use Add
 
 - Exclude break activity from farming gains and rates. Confirm the inventory and EXP at pause and resume, show validation in both views and report break movements in history and CSV. [Issue #21](https://github.com/Rolorp/Msproject-tracker/issues/21)
 
+## [0.10.2](https://github.com/Rolorp/Msproject-tracker/tree/v0.10.2) - 2026-12-14
+
+### Fixed
+
+- Recover verified mesos notices with extra right padding and prioritize new pickups when older EXP notices scroll up a busy window. [Issue #19](https://github.com/Rolorp/Msproject-tracker/issues/19)
+- Refresh the balance when the inventory reopens during a scan of an older frame. [Issue #19](https://github.com/Rolorp/Msproject-tracker/issues/19)
+
 ## [0.10.1](https://github.com/Rolorp/Msproject-tracker/tree/v0.10.1) - 2026-12-13
 
 ### Fixed
