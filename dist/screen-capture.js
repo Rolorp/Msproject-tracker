@@ -1,10 +1,10 @@
-import { recognizeSessionFrame, isWalletVisible } from './ocr-image.js?v=0.10.1';
-import { createOcrWorker } from './ocr-worker.js?v=0.10.1';
-import { freshFinishReading, recordLiveProgress, sameCharacterName, matchesCapture } from './session.js?v=0.10.1';
-import { setupCaptureZones } from './screen-zones.js?v=0.10.1';
-import { liveMetrics, STALE_AFTER } from './live-metrics.js?v=0.10.1';
-import { pickupRegions } from './pickup-log.js?v=0.10.1';
-import { setupPickupCapture } from './pickup-capture.js?v=0.10.1';
+import { recognizeSessionFrame, isWalletVisible } from './ocr-image.js?v=0.10.2';
+import { createOcrWorker } from './ocr-worker.js?v=0.10.2';
+import { freshFinishReading, recordLiveProgress, sameCharacterName, matchesCapture } from './session.js?v=0.10.2';
+import { setupCaptureZones } from './screen-zones.js?v=0.10.2';
+import { liveMetrics, STALE_AFTER } from './live-metrics.js?v=0.10.2';
+import { pickupRegions } from './pickup-log.js?v=0.10.2';
+import { setupPickupCapture } from './pickup-capture.js?v=0.10.2';
 
 const INTERVAL = 3500;
 const FINAL_BALANCE_INTERVAL = 2500;

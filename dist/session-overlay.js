@@ -9,7 +9,7 @@ function mount(doc) {
   doc.title = 'MSproject · Sesión';
   const style = doc.createElement('link');
   style.rel = 'stylesheet';
-  style.href = new URL('./session-overlay.css?v=0.10.1', import.meta.url).href;
+  style.href = new URL('./session-overlay.css?v=0.10.2', import.meta.url).href;
   doc.head.append(style);
   doc.body.replaceChildren(doc.importNode(document.getElementById('overlay-template').content, true));
   const field = id => doc.getElementById(id);
