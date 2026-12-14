@@ -428,7 +428,8 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
                 }
               }
               refresh();
-            }, { balanceOnly, scanInventoryLabels: key ? current.boundaryAttempts % 4 === 0 : balanceOnly ? current.finalBalanceAttempts % 3 === 0 : forReview || force, readMap,
+            }, { balanceOnly, recoverHud: !!session?.pauses?.length,
+              scanInventoryLabels: key ? current.boundaryAttempts % 4 === 0 : balanceOnly ? current.finalBalanceAttempts % 3 === 0 : forReview || force, readMap,
               lastProgress: (phase === 'running' || key) && !liveBeforeFrame.pendingLevel
                 ? liveBeforeFrame.exp ?? { value: session.initialExp, level: session.initialLevel } : undefined,
               previousBalanceBox: walletVisible ? hint.box : undefined }),

@@ -534,6 +534,10 @@ async function runSyntheticReplay(evaluate) {
         const status = await evaluate(`['screen-review', 'screen-pickups', 'screen-pickups-status','pause-prompt','screen-status','message']
           .map(id => document.getElementById(id).textContent)`);
         console.error(label, await read(), status);
+        if (process.argv.includes('--pauses')) {
+          console.error(await evaluate(`[JSON.parse(localStorage.getItem('msproject-tracker.v1'))?.current?.pauses,
+            Array.from(document.querySelectorAll('#finish-form :invalid'), field => [field.name, field.validationMessage])]`));
+        }
         throw error;
       } finally {
         await evaluate('if (window.originalNow) { Date.now = window.originalNow; delete window.originalNow; }');

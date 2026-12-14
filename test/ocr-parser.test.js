@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { corroboratedHudAmount } from '../dist/ocr-evidence.js';
 import { extractValues, parseHudExp, parseJoinedHudExp } from '../dist/ocr-parser.js';
 
 test('parses the HUD EXP line with or without a label or percentage', () => {
@@ -58,4 +59,19 @@ test('identifies compact labels and explicit attacks without matching similar wo
   assert.deepEqual(extractValues('Lv.32\nW.ATK 42\nM.ATK 75\nAvoidability 23\nLEVELING 100\nATTACK 10~20').values, {
     level: 32, weaponAttack: 42, magicAttack: 75, avoidability: 23, attackMin: 10, attackMax: 20
   });
+});
+
+test('a damaged percent sign can resolve a repeated amount only with unique evidence at a known level', () => {
+  const shifted720 = ['EXP. 85,921 [10.839', 'EXP. 83,921 [16.839', 'EXP. 83,921 [10.839', 'EXP. 85,921 [16.839'];
+  const shifted1080 = ['EXP. 85,921 [16.53%', 'EXP. 85,921 [16.837', 'EXP. 85,921 [16.53%', '[ EXP. 85,921 [16.839'];
+  const expected = { exp: 85921, expPercent: 16.83 };
+  for (const samples of [shifted720, shifted1080]) {
+    assert.deepEqual(corroboratedHudAmount(samples, 46, 17), expected);
+    assert.equal(corroboratedHudAmount(samples, undefined), undefined);
+    assert.equal(corroboratedHudAmount(samples, 46, 45), undefined);
+    assert.equal(corroboratedHudAmount(samples.slice(1, 3), 46), undefined);
+    assert.equal(corroboratedHudAmount(samples.map(text => text.replace('EXP', 'MP')), 46), undefined);
+  }
+  const ambiguous = ['EXP. 85,921 [16.839', 'EXP. 85,922 [16.839'];
+  assert.equal(corroboratedHudAmount([...ambiguous, ...ambiguous], 46), undefined);
 });

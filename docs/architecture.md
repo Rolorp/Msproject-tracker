@@ -33,3 +33,5 @@ The tracker runs in the browser. The source branch contains the application in [
 ## Storage and recovery
 
 The browser stores tracker state under `msproject-tracker.v1` in local storage for the current origin and browser profile. A local test server and GitHub Pages have separate histories. CSV export provides a copy of session results. Restoring a Git tag recovers application files only. See [release and recovery instructions](../CONTRIBUTING.md).
+
+For a shared session with a pause, the HUD reader can retry an unresolved amount using the existing OCR passes. If a percent sign became an extra digit, require a repeated amount, repeated percentage digits, a visible level and exactly one pairing consistent with the local EXP table and the available gauge evidence. The table never supplies a missing amount.
