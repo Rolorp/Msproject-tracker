@@ -1,10 +1,10 @@
-import { recognizeSessionFrame, isWalletVisible } from './ocr-image.js?v=0.10.1';
-import { createOcrWorker } from './ocr-worker.js?v=0.10.1';
-import { freshFinishReading, recordLiveProgress, sameCharacterName, matchesCapture } from './session.js?v=0.10.1';
-import { setupCaptureZones } from './screen-zones.js?v=0.10.1';
-import { liveMetrics, STALE_AFTER } from './live-metrics.js?v=0.10.1';
-import { pickupRegions } from './pickup-log.js?v=0.10.1';
-import { setupPickupCapture } from './pickup-capture.js?v=0.10.1';
+import { recognizeSessionFrame, isWalletVisible } from './ocr-image.js?v=0.10.2';
+import { createOcrWorker } from './ocr-worker.js?v=0.10.2';
+import { freshFinishReading, recordLiveProgress, sameCharacterName, matchesCapture } from './session.js?v=0.10.2';
+import { setupCaptureZones } from './screen-zones.js?v=0.10.2';
+import { liveMetrics, STALE_AFTER } from './live-metrics.js?v=0.10.2';
+import { pickupRegions } from './pickup-log.js?v=0.10.2';
+import { setupPickupCapture } from './pickup-capture.js?v=0.10.2';
 
 const INTERVAL = 3500;
 const FINAL_BALANCE_INTERVAL = 2500;
@@ -41,10 +41,12 @@ export function setupScreenCapture(getSession, applyValues, onMetrics) {
   const finalMesosStatus = $('finish-mesos-status');
   const pickups = setupPickupCapture(refresh, () => {
     const current = connection;
-    if (!current?.ready || current.reading || getSession()?.status !== 'running') return;
-    // Let the displayed video catch up with the incoming track before OCR.
-    clearTimeout(current.timer);
-    current.timer = setTimeout(() => takeReading(current), 100);
+    if (!current?.ready || getSession()?.status !== 'running') return;
+    // Reopening is an edge, not a periodic signal. A retry may still be
+    // searching the preceding frame with the wallet closed. Yield at its
+    // next cancellation check and reuse the same worker for a fresh frame.
+    if (current.reading) current.walletReadQueued = true;
+    else scheduleWalletRead(current);
   });
   let connection = null;
   let permissionRequest = null;
@@ -224,6 +226,12 @@ export function setupScreenCapture(getSession, applyValues, onMetrics) {
     refresh();
   }
 
+  function scheduleWalletRead(current) {
+    // Let the displayed video catch up with the incoming track before OCR.
+    clearTimeout(current.timer);
+    current.timer = setTimeout(() => takeReading(current), 100);
+  }
+
   function schedule(current) {
     if (!current?.ready || connection !== current) return;
     clearTimeout(current.timer);
@@ -360,7 +368,7 @@ export function setupScreenCapture(getSession, applyValues, onMetrics) {
           armDeadline();
         });
         values = await Promise.race([
-          recognizeSessionFrame(worker, frame, () => expired || !currentPhase(), readDetails, searchInventory,
+          recognizeSessionFrame(worker, frame, () => expired || current.walletReadQueued || !currentPhase(), readDetails, searchInventory,
             zones, reading => {
               if (expired || !currentPhase()) return;
               const updated = ['name', 'job', 'specialization', 'map', 'level', 'exp', 'mesos']
@@ -487,9 +495,13 @@ export function setupScreenCapture(getSession, applyValues, onMetrics) {
       clearTimeout(timeout);
       current.reading = false;
       if (connection === current) {
+        const refreshWallet = current.walletReadQueued && currentPhase();
+        current.walletReadQueued = false;
         if (current.reviewQueued) {
           current.reviewQueued = false;
           takeReading(current, true);
+        } else if (refreshWallet) {
+          scheduleWalletRead(current);
         } else if (retry && currentPhase()) {
           notice = 'Reintentando los campos pendientes…';
           current.timer = setTimeout(() => {
