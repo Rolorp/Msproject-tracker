@@ -134,6 +134,17 @@ export function pickupStackCandidates(current, previous) {
   return best;
 }
 
+// A scrolling EXP line can have stronger contrast than the newest pickup.
+// Prefer a recurring bottom edge while both are candidates. The queue
+// protects this band from eviction until OCR identifies the actual band.
+export function preferredPickupBand(candidates, previousTops, preferred) {
+  const band = ({ fixed, top }) => fixed >= 0 ? fixed : `search:${top}`;
+  const best = candidates.find(candidate => band(candidate) === preferred)
+    ?? candidates.find(candidate => previousTops.includes(candidate.top))
+    ?? candidates[0];
+  return best ? band(best) : preferred;
+}
+
 export function pickupRowSimilarity(a, b) {
   if (!a || !b) return 0;
   let best = 0;
@@ -195,7 +206,10 @@ export function parsePickupMesos(text) {
   const normalized = String(text).normalize('NFKC').toLowerCase().trim();
   const compact = normalized.replace(/\s+/g, '')
     .replace(/youhaveaainedmesos/, 'youhavegainedmesos')
-    .replace(/youhavegainedmeses/, 'youhavegainedmesos');
+    .replace(/youhavegainedmeses/, 'youhavegainedmesos')
+    // A faded row in the shifted-window replay reads "mesas". Require
+    // the whole sentence and a closed positive amount for this alias.
+    .replace(/^youhavegainedmesas(?=\(\+[\d,.]+\)$)/, 'youhavegainedmesos');
   const match = compact.match(/ga[i1l](?:n|m)edmes[o0][s5][.:]?[(\[]?\+(\d[\d,.]*)[)\]]?[.!]?$/);
   if (!match || match.index && !compact.slice(0, match.index).endsWith('have') &&
       !/\bga[i1l](?:n|m)ed\s*mes/.test(normalized)) return undefined;

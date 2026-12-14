@@ -95,6 +95,38 @@ export function readNoticeDigits(gray, { x, y }) {
   return amount;
 }
 
+// A window margin can enter the crop before the next HUD scan. For
+// unusually wide padding, require a complete "(+...)" and a matching
+// digit-only crop. Check the last bright stroke against the expected
+// closing parenthesis so a lost digit cannot masquerade as padding.
+export function matchNoticeAmount(source, line, text, left, votes) {
+  const match = text.trim().match(/^(\(\+)?(\d+(?:[,.]\d{3})*)\s*\)$/);
+  if (!match) return;
+  const digits = match[2].replace(/[,.]/g, '');
+  const amount = Number(digits);
+  if (!Number.isSafeInteger(amount) || amount <= 0) return;
+  const expected = digits.length * 7 + (match[2].length - digits.length) * 3 + 5;
+  const end = line.x + 52 + expected;
+  if (end > width) return;
+  if (width - end > 6) {
+    if (Boolean(match[1]) !== (left === 42)) return;
+    let inkRows = 0;
+    for (let y = line.y - 2; y <= line.y + 8; y++) {
+      let ink = false;
+      for (let x = end - 2; x < width; x++) {
+        const i = (y * width + x) * 4;
+        if (Math.min(source.data[i], source.data[i + 1], source.data[i + 2]) < 124) continue;
+        if (x > end + 4) return;
+        ink = true;
+      }
+      if (ink) inkRows++;
+    }
+    if (inkRows < 2) return;
+  }
+  if (votes.has(amount) && votes.get(amount) !== left) return amount;
+  votes.set(amount, left);
+}
+
 export function locatePickupNotices(source) {
   const { data, height } = source;
   const gray = new Uint8Array(width * height);
