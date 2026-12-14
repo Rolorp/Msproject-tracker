@@ -756,3 +756,8 @@ dialog::backdrop {
 #pause-help { white-space:pre-line }
 #pause-actions button, #pause-panel button, #timer-controls button { max-width:100%; overflow-wrap:anywhere }
 #timer-controls { flex-wrap:wrap }
+
+.pause-note { padding:.85rem 0; border-top:1px solid var(--line) }
+.pause-note select { margin-bottom:.65rem }
+.pause-note input { min-width:0 }
+#pause-corrections>p { font-weight:650; margin-top:1.5rem }

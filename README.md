@@ -102,7 +102,7 @@ Click **Pausar** to stop active time immediately. Open the inventory as soon as 
 
 Click **Reanudar** with the inventory open. The timer resumes automatically once both readings are complete. **Reanudar sin cambios** is an explicit declaration that neither EXP nor mesos changed. The tracker hides this shortcut on conflicting readings. You can finish directly from pause. If a boundary was missed, enter the signed break change under **Revisar variaciones de las pausas** at finish. An unresolved change leaves its corresponding result pending.
 
-The results and CSV include break changes separately. Enter transfers and inventory costs for active play only. Raw start-to-finish changes remain available for comparison. Time-based rates always use the active gains. Selecting total time includes breaks only in the duration.
+The results and CSV include break changes separately. Use **Añadir movimiento** to explain a change without applying it again. A **Recompensa de quest** row can include both EXP and mesos. Enter transfers and inventory costs for active play only. Raw start-to-finish changes remain available for comparison. Time-based rates always use the active gains. Selecting total time includes breaks only in the duration.
 
 ### Finishing
 

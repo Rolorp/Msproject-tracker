@@ -23,6 +23,7 @@ After the build, run the [replay script](../scripts/replay-capture.mjs) in Chrom
 node scripts/replay-capture.mjs --slow
 node scripts/replay-capture.mjs --slow --overlay
 node scripts/replay-capture.mjs --pauses --overlay
+node scripts/replay-capture.mjs --manual-pauses
 ```
 
 The synthetic matrix uses fullscreen and shifted layouts at 720p, 1080p, 1440p and 2160p. The overlay case runs at 1440p. Check real window stacking and OS permissions separately. For local gameplay videos use the [video commands and expected sequences](capture-audit-and-plan.md#verification-procedure). Keep recordings outside the repository.
@@ -50,3 +51,5 @@ Use [the audit](capture-audit-and-plan.md) for reproduction details and [the cha
 The [accounting tests](../test/pause-accounting.test.js) reproduce the level 48 to 49 purchase and reward example in [#21](https://github.com/Rolorp/Msproject-tracker/issues/21). Expect +17,000 active EXP and +16,000 active mesos over twenty minutes. Ending at the end of the break yields +10,000 of each.
 
 The [pause replay](../scripts/replay-pauses.mjs) verifies the frozen timer, fresh HUD and wallet, pending states, automatic resume and overlay in both layouts. The break changes EXP by +3,232 and the wallet by −92,261. An old +4 notification stays visible. Check that the only active gain is the subsequent four-meso balance increase and that immediate finish saves that newer value. Omit the overlay flag on browsers without Document Picture-in-Picture.
+
+The manual replay crosses a level during a break, adds a second unchanged break and records one quest with both currencies. Check that the signed breakdown appears in the results and CSV without changing either hourly rate.

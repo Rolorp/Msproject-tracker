@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 export async function replayPause({ evaluate, draw, click, mode, waitFor, field, overlay }) {
   const selector = id => 'document.getElementById(' + JSON.stringify(id) + ')';
   const state = "JSON.parse(localStorage.getItem('msproject-tracker.v1'))";
-  const current = state + '.current';
+  const current = state + '?.current';
   const last = current + '?.pauses.at(-1)';
   const wait = (expression, label) => waitFor(() => evaluate(expression), label);
   const prompt = selector('pause-prompt') + '.textContent';
@@ -54,4 +54,70 @@ export async function replayPause({ evaluate, draw, click, mode, waitFor, field,
   assert.equal(result.pauseTotals.exp, 3232);
   assert.equal(result.pickupSummary?.notices ?? 0, 0);
   assert.equal(result.activeMs + result.pauseTotals.ms, result.elapsedMs);
+}
+
+export async function replayManualPause(evaluate, waitFor) {
+  const state = "JSON.parse(localStorage.getItem('msproject-tracker.v1'))";
+  const current = state + '?.current';
+  const wait = (expression, label) => waitFor(() => evaluate(expression), label);
+  const click = id => evaluate('document.getElementById("' + id + '").click()');
+  async function submit(id, values) {
+    await evaluate('(() => {const form = document.getElementById("' + id +
+      '");for (const [k,v] of Object.entries(' + JSON.stringify(values) +
+      ')) form.elements[k].value = v;form.requestSubmit()})()');
+  }
+
+  await submit('start-form', { level: 48, exp: 590000, mesos: 100000 });
+  await wait(current + '?.status === "running"', 'manual session');
+  const startedAt = await evaluate(current + '.startedAt');
+  const setTime = minute => evaluate('Date.now = () => ' + (startedAt + minute * 60000));
+  await setTime(10);
+  await click('pause');
+  await wait(current + '?.status === "paused"', 'manual pause');
+  assert.match(await evaluate("document.getElementById('pause-prompt').textContent"), /Abre el inventario ahora/);
+  await evaluate("document.getElementById('pause-entry').open = true");
+  await submit('pause-form', { level: 48, exp: 600000, mesos: 110000 });
+  await wait("document.getElementById('pause-prompt').textContent === '✓ Datos validados'", 'manual validation');
+  await setTime(15);
+  await click('pause');
+  await wait(current + '.pauses[0].requestedAt', 'pending resume');
+  await evaluate("document.getElementById('pause-entry').open = true");
+  await submit('pause-form', { level: 49, exp: 5584, mesos: 80000 });
+  await wait(current + '.status === "running"', 'manual resume');
+  await setTime(18);
+  await click('pause');
+  await wait(current + '.status === "paused"', 'no-change break');
+  await setTime(19);
+  await click('skip-pause');
+  await wait(current + '.status === "running"', 'explicit no-change confirmation');
+  await setTime(26);
+  await click('stop');
+  await wait(current + '.status === "finishing"', 'review break movements');
+  await evaluate(`(() => {
+    document.getElementById('pause-adjustments').open = true;
+    document.querySelector('#pause-corrections button').click();
+    const row = document.querySelector('.pause-note');
+    row.querySelector('select').value = 'quest';
+    row.querySelector('[data-amount="exp"]').value = 8000;
+    row.querySelector('[data-amount="mesos"]').value = 5000;
+  })()`);
+  await submit('finish-form', { level: 49, exp: 12584, mesos: 86000 });
+  await wait(state + '.history.length === 1', 'save manual session');
+  const result = await evaluate(state + '.history[0]');
+  assert.equal(result.expPerHour, 51000);
+  assert.equal(result.mesosPerHour, 48000);
+  assert.equal(result.pauseTotals.ms, 360000);
+  assert.equal(result.pauses[0].notes[0].mesos, 5000);
+  assert.match(await evaluate("document.getElementById('pause-breakdown').textContent"), /Recompensa de quest/);
+  const csv = await evaluate(`(async () => {
+    let exported;
+    URL.createObjectURL = blob => { exported = blob; return 'blob:example'; };
+    HTMLAnchorElement.prototype.click = () => {};
+    document.getElementById('export').click();
+    return exported.text();
+  })()`);
+  assert.match(csv, /pausas_json/);
+  assert.match(csv, /,2,360,10000,-30000,27000,-14000,completo,/);
+  assert.match(csv, /quest/);
+  console.log('Manual pause, new level, no-change shortcut, combined quest reward, results and CSV verified');
 }

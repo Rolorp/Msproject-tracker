@@ -1,4 +1,4 @@
-import { setupPauseView, preparePauseAdjustments, renderPauseResults } from './pause-view.js?v=0.10.1';
+import { setupPauseView, readPauseNotes, preparePauseAdjustments, renderPauseResults } from './pause-view.js?v=0.10.1';
 import { createSession, activeMilliseconds, returnToPause, stopSession, finishSession, fillSessionDetails, sameCharacterName, matchesCapture, MAX_LEVELS_PER_SESSION } from './session.js?v=0.10.1';
 import { experienceToNext } from './experience.js?v=0.10.1';
 import { saveProfile } from './profile.js?v=0.10.1';
@@ -479,6 +479,7 @@ $('finish-form').addEventListener('submit', async event => {
   const data = Object.fromEntries(new FormData(event.target));
   const session = state.current;
   if (session?.status !== 'finishing') return;
+  data.pauseNotes = readPauseNotes();
   const pickupSummary = await screenCapture.getPickupSummary(session.id);
   const saved = await updateState(current => {
     if (current.current?.id !== session.id || current.current?.endedAt !== session.endedAt) return current;

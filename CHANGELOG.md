@@ -6,6 +6,10 @@ Entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Use Add
 
 ## Unreleased
 
+### Added
+
+- Add optional explanations for break movements, including a single quest reward with EXP and mesos. These notes do not change totals. [Issue #21](https://github.com/Rolorp/Msproject-tracker/issues/21)
+
 ### Fixed
 
 - Exclude break activity from farming gains and rates. Confirm the inventory and EXP at pause and resume, show validation in both views and report break movements in history and CSV. [Issue #21](https://github.com/Rolorp/Msproject-tracker/issues/21)

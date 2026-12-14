@@ -144,3 +144,17 @@ test('old active sessions with missing pause data remain unresolved instead of g
   assert.equal(saved.mesosPerHour, null);
   assert.equal(saved.pauseTotals.ms, 1500);
 });
+
+test('one quest can explain both amounts without crediting the reward twice', () => {
+  const reward = { level: 49, exp: 3584, mesos: 115000 };
+  const active = resumeSession(pause(), 15 * minute, reward);
+  const stopped = stopSession(active, 25 * minute);
+  const baseline = finishSession(stopped, end);
+  const quest = { reason: 'quest', exp: 8000, mesos: 5000 };
+  const detailed = finishSession(stopped, { ...end, pauseNotes: { 1: [quest] } });
+  assert.equal(detailed.expPerHour, baseline.expPerHour);
+  assert.equal(detailed.mesosPerHour, baseline.mesosPerHour);
+  assert.deepEqual(detailed.pauses[0].remaining, { exp: 0, mesos: 0 });
+  assert.deepEqual(detailed.pauses[0].notes, [quest]);
+  assert.throws(() => finishSession(stopped, { ...end, pauseNotes: { 1: [{reason: 'quest', exp: 0.1}] } }));
+});

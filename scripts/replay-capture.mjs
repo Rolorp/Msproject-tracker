@@ -368,6 +368,9 @@ try {
     assert.ok(count, 'empty map catalog');
     console.log(`Synthetic minimaps · ${count - misses.length}/${count} labels confirmed`);
     assert.deepEqual(misses, [], 'wrong or unconfirmed labels');
+  } else if (process.argv.includes('--manual-pauses')) {
+    const { replayManualPause } = await import('./replay-pauses.mjs');
+    await replayManualPause(evaluate, waitFor);
   } else await runSyntheticReplay(evaluate);
 } finally {
   socket?.close();

@@ -1,6 +1,6 @@
 import { pauseSession, resumeSession } from './session.js?v=0.10.1';
 import { boundaryKey, boundaryPoint, cancelResume, canSkip, complete, openPause, pauseChange,
-  pausePrompt, pointFields, requestResume, resuming, setBoundary } from './pauses.js?v=0.10.1';
+  pausePrompt, pointFields, reasons, requestResume, resuming, setBoundary } from './pauses.js?v=0.10.1';
 import { formatDuration } from './live-metrics.js?v=0.10.1';
 
 const $ = id => document.getElementById(id);
@@ -89,6 +89,44 @@ export function setupPauseView(getSession, updateState) {
   };
 }
 
+function addNote(container) {
+  const row = document.createElement('div');
+  row.className = 'pause-note';
+  const selector = document.createElement('select');
+  selector.setAttribute('aria-label', 'Motivo del movimiento');
+  for (const [value, label] of Object.entries(reasons)) selector.add(new Option(label, value));
+  const amounts = document.createElement('div');
+  amounts.className = 'field-row';
+  for (const key of ['exp', 'mesos']) {
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.dataset.amount = key;
+    input.placeholder = key === 'exp' ? 'EXP' : 'Mesos';
+    input.setAttribute('aria-label', input.placeholder + ' del movimiento');
+    amounts.append(input);
+  }
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.className = 'text-button';
+  remove.textContent = 'Quitar movimiento';
+  remove.addEventListener('click', () => row.remove());
+  row.append(selector, amounts, remove);
+  container.append(row);
+  selector.focus();
+}
+
+export function readPauseNotes() {
+  const result = {};
+  for (const list of $('pause-corrections').querySelectorAll('[data-pause]')) {
+    result[list.dataset.pause] = [...list.children].map(row => ({
+      reason: row.querySelector('select').value,
+      exp: row.querySelector('[data-amount="exp"]').value,
+      mesos: row.querySelector('[data-amount="mesos"]').value
+    }));
+  }
+  return result;
+}
+
 export function preparePauseAdjustments(session) {
   const root = $('pause-corrections');
   root.replaceChildren();
@@ -112,7 +150,14 @@ export function preparePauseAdjustments(session) {
       label.append(input);
       row.append(label);
     }
-    root.append(title, row);
+    const list = document.createElement('div');
+    list.dataset.pause = item.id;
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.textContent = '+ Añadir movimiento';
+    add.className = 'secondary';
+    add.addEventListener('click', () => addNote(list));
+    root.append(title, row, list, add);
   }
 }
 
@@ -134,6 +179,16 @@ export function renderPauseResults(result) {
     const note = Object.keys(item.overrides).length ? ' · Corrección manual' :
       item.unchanged ? ' · Sin cambios' : '';
     line(title + ' · ' + formatDuration(duration) + note, item.change.exp, item.change.mesos);
+    for (const entry of item.notes) {
+      const row = document.createElement('p');
+      row.className = 'form-hint';
+      row.textContent = [reasons[entry.reason], entry.exp != null && 'EXP ' + delta(entry.exp),
+        entry.mesos != null && 'Mesos ' + delta(entry.mesos)].filter(Boolean).join(' · ');
+      root.append(row);
+    }
+    if (item.notes.length && (item.remaining.exp || item.remaining.mesos)) {
+      line('Sin clasificar', item.remaining.exp, item.remaining.mesos);
+    }
   }
   line('Variación global sin ajustes', result.rawExp, result.rawMesos);
 }

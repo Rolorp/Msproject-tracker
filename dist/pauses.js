@@ -149,6 +149,35 @@ export function pauseTotals(session, requirement) {
   return total;
 }
 
+// Player annotations describe the measured totals. Only an explicit
+// correction may change the amounts used to calculate farming rates.
+export const reasons = {
+  quest: 'Recompensa de quest', potions: 'Pociones', equipment: 'Equipamiento',
+  sale: 'Venta de objetos', travel: 'Transporte', transfer: 'Transferencia',
+  monsters: 'Monstruos', party: 'Party Quest', event: 'Evento', death: 'Muerte', other: 'Otro'
+};
+
+function explainChange(rows, change) {
+  const remaining = { ...change };
+  const notes = [];
+  for (const row of rows ?? []) {
+    if (!Object.hasOwn(reasons, row.reason)) throw new Error('Revisa el motivo del movimiento.');
+    const note = { reason: row.reason };
+    for (const key of ['exp', 'mesos']) {
+      if (row[key] == null || String(row[key]).trim() === '') continue;
+      const amount = Number(row[key]);
+      if (!Number.isSafeInteger(amount)) throw new Error('Revisa el movimiento de la pausa.');
+      note[key] = amount;
+      if (remaining[key] != null) {
+        remaining[key] -= amount;
+        if (!Number.isSafeInteger(remaining[key])) throw new Error('Revisa el importe registrado.');
+      }
+    }
+    if (note.exp != null || note.mesos != null) notes.push(note);
+  }
+  return { notes, remaining };
+}
+
 export function summarizePauses(session, data, requirements) {
   const cost = level => requirements[level - session.initialLevel] ?? experienceToNext(level);
   const pauses = session.pauses.map(item => {
@@ -163,7 +192,8 @@ export function summarizePauses(session, data, requirements) {
       throw new Error('El nivel final es inferior a un nivel de pausa.');
     }
     const updated = { ...item, overrides };
-    return { ...updated, change: pauseChange(updated, cost) };
+    const change = pauseChange(updated, cost);
+    return { ...updated, change, ...explainChange(data.pauseNotes?.[item.id], change) };
   });
   return { pauses, pauseTotals: pauseTotals({ pauses }, cost) };
 }
