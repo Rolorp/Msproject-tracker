@@ -33,7 +33,7 @@ export function pausePrompt(session) {
     : balance ? '✓ Saldo validado · ' + missing
     : resuming(pause) ? '⚠ Abre el inventario para reanudar'
     : '⚠ Abre el inventario ahora para confirmar los datos de la pausa';
-  return { text, valid: text.startsWith('✓') };
+  return { text, valid: ready && !pause.late };
 }
 
 function addFields(point, values, at, source) {
@@ -42,6 +42,7 @@ function addFields(point, values, at, source) {
     if (values[key] == null || values[key] === '') continue;
     const value = Number(values[key]);
     if (!Number.isSafeInteger(value) || value < (key === 'level' ? 1 : 0)) throw new Error('Revisa los valores de la pausa.');
+    if (point[key] === value && point.evidence?.[key]) continue;
     next[key] = value;
     next.evidence[key] = { at, source };
   }
@@ -78,8 +79,9 @@ export function canSkip(pause) {
     pause.after[key] != null && pause.before[key] !== pause.after[key]);
 }
 
-// A late opening observation may already include a purchase. Keep the candidate
-// separate from accepted fields until the player confirms or corrects it.
+// Pin the first valid reading of each field, even when opening the inventory
+// takes time. Only an explicit edit can replace it. Older drafts can still
+// contain an unconfirmed "late" reading that needs review on restore.
 export function setBoundary(session, values, at, source = 'manual') {
   const pause = openPause(session);
   if (!pause || session.status !== 'paused') throw new Error('La pausa ya terminó.');
@@ -93,9 +95,6 @@ export function setBoundary(session, values, at, source = 'manual') {
   const next = source === 'confirmed' && pause.late ? pause.late : addFields(point, fields, at, source);
   const minimum = (returning && pause.before.level) || session.pauses.at(-2)?.after.level || session.initialLevel;
   if (next.level < minimum) throw new Error('Revisa el nivel del personaje.');
-  if (screen && !returning && at - pause.startedAt > 2000) {
-    return replacePause(session, { ...pause, late: next });
-  }
   const updated = { ...pause, [key]: next, late: null };
   if (returning && !canSkip(updated)) updated.conflict = true;
   return replacePause(session, updated);
@@ -150,8 +149,7 @@ export function pauseTotals(session, requirement) {
   return total;
 }
 
-// Player annotations describe the measured totals. Only an explicit
-// correction may change the amounts used to calculate farming rates.
+// Annotations explain measured totals. Only missing totals accept manual input.
 export const reasons = {
   quest: 'Recompensa de quest', potions: 'Pociones', equipment: 'Equipamiento',
   sale: 'Venta de objetos', travel: 'Transporte', transfer: 'Transferencia',
@@ -182,12 +180,13 @@ function explainChange(rows, change) {
 export function summarizePauses(session, data, requirements) {
   const cost = level => requirements[level - session.initialLevel] ?? experienceToNext(level);
   const pauses = session.pauses.map(item => {
+    const measured = pauseChange(item, cost);
     const overrides = {};
     for (const key of ['exp', 'mesos']) {
       const raw = data['pause-' + item.id + '-' + key];
       if (raw == null || String(raw).trim() === '') continue;
       if (!Number.isSafeInteger(Number(raw))) throw new Error('Revisa la variación de la pausa.');
-      overrides[key] = Number(raw);
+      if (measured[key] == null) overrides[key] = Number(raw);
     }
     if (item.before.level > Number(data.level) || item.after.level > Number(data.level)) {
       throw new Error('El nivel final es inferior a un nivel de pausa.');

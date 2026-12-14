@@ -6,6 +6,11 @@ export async function replayPause({ evaluate, draw, click, mode, waitFor, field,
   const current = state + '?.current';
   const last = current + '?.pauses.at(-1)';
   const wait = (expression, label) => waitFor(() => evaluate(expression), label);
+  const panel = 'window.documentPictureInPicture.window.document';
+  const action = id => overlay
+    ? evaluate(panel + '.getElementById("overlay-' + id + '").click()')
+    : click(id);
+  const icon = panel + '.getElementById("overlay-pause").getAttribute("aria-label")';
   const prompt = selector('pause-prompt') + '.textContent';
   await wait('!' + selector('screen-read') + '.disabled', 'initial frame finished');
   await evaluate(selector('start-form') + '.requestSubmit()');
@@ -16,8 +21,21 @@ export async function replayPause({ evaluate, draw, click, mode, waitFor, field,
     await wait(field('state'), 'overlay open');
   }
   await wait('!' + selector('screen-read') + '.disabled', 'running frame finished');
-  await click('pause');
+  const delayed = mode.width === 2560;
+  if (delayed) {
+    await draw({ ...mode });
+    await new Promise(resolve => setTimeout(resolve, 300));
+  }
+  if (overlay) assert.equal(await evaluate(icon), 'Pausar');
+  await action('pause');
   await wait(current + '?.status === "paused"', 'clock frozen');
+  if (overlay) assert.equal(await evaluate(icon), 'Reanudar');
+  if (delayed) {
+    await wait(last + '?.before.exp === 82689', 'opening EXP without inventory');
+    assert.match(await evaluate(prompt), /Abre el inventario ahora/);
+    await evaluate('Date.now = () => window.originalNow() + 125000');
+    await draw({ ...mode, walletX: 532, amount: '267,790' });
+  }
   await wait(last + '?.before.mesos === 267790 && ' + last + '?.before.exp === 82689', 'opening checkpoint');
   assert.equal(await evaluate(prompt), '✓ Datos validados');
   if (overlay) assert.equal(await evaluate(field('pause-notice')), '✓ Datos validados');
@@ -25,7 +43,7 @@ export async function replayPause({ evaluate, draw, click, mode, waitFor, field,
   const frozen = await evaluate(current + '.activeMs');
   await draw({ ...mode, expGain: true, notices: ['You have gained mesos (+4)'] });
   await new Promise(resolve => setTimeout(resolve, 300));
-  await click('pause');
+  await action('pause');
   await wait(prompt + '.includes("para reanudar")', 'resume wallet prompt');
   await wait(last + '?.after.exp === 85921', 'read fresh EXP independently');
   assert.equal(await evaluate(current + '.activeMs'), frozen);
@@ -43,12 +61,16 @@ export async function replayPause({ evaluate, draw, click, mode, waitFor, field,
   await new Promise(resolve => setTimeout(resolve, 300));
   await click('screen-read');
   await wait(selector('screen-pickups') + '.textContent.startsWith("4 ·")', 'only active gain');
-  await click('stop');
+  if (overlay) assert.equal(await evaluate(icon), 'Pausar');
+  await action('stop');
+  if (overlay) await wait('!window.documentPictureInPicture.window', 'overlay closed on stop');
   const form = selector('finish-form');
   // Every layout ends with identical numbers. The previous form remains
   // hidden until the asynchronous stop transition resets it for this run.
   await wait(current + '?.status === "finishing" && !' + form + '.hidden', 'current finish form visible');
   await wait(form + '.elements.mesos.value === "175533" && ' + form + '.elements.exp.value === "85921"', 'finish form');
+  assert.equal(await evaluate('document.querySelectorAll(".pause-delta[data-confirmed=true] input:disabled").length'), 2);
+  assert.equal(await evaluate('document.querySelectorAll(".pause-delta strong")[1].textContent'), '-92.261');
   await evaluate(form + '.requestSubmit()');
   await wait('!' + current, 'saved pause result');
   const result = await evaluate(state + '.history[0]');
@@ -62,28 +84,49 @@ export async function replayPause({ evaluate, draw, click, mode, waitFor, field,
   assert.equal(result.activeMs + result.pauseTotals.ms, result.elapsedMs);
 }
 
-export async function replayManualPause(evaluate, waitFor) {
+export async function replayManualPause(evaluate, waitFor, overlay) {
   const state = "JSON.parse(localStorage.getItem('msproject-tracker.v1'))";
   const current = state + '?.current';
   const wait = (expression, label) => waitFor(() => evaluate(expression), label);
   const click = id => evaluate('document.getElementById("' + id + '").click()');
+  const panel = 'window.documentPictureInPicture.window?.document';
   async function submit(id, values) {
     await evaluate('(() => {const form = document.getElementById("' + id +
       '");for (const [k,v] of Object.entries(' + JSON.stringify(values) +
-      ')) form.elements[k].value = v;form.requestSubmit()})()');
+      ')) {form.elements[k].value = v;form.elements[k].dispatchEvent(new Event("input",{bubbles:true}))}form.requestSubmit()})()');
   }
 
   await submit('start-form', { level: 48, exp: 590000, mesos: 100000 });
   await wait(current + '?.status === "running"', 'manual session');
   const startedAt = await evaluate(current + '.startedAt');
   const setTime = minute => evaluate('Date.now = () => ' + (startedAt + minute * 60000));
+  if (overlay) {
+    await evaluate('document.getElementById("overlay-toggle").click()', true);
+    await wait('!!' + panel + '?.getElementById("overlay-pause")', 'manual overlay open');
+  }
   await setTime(10);
   await click('pause');
   await wait(current + '?.status === "paused"', 'manual pause');
   assert.match(await evaluate("document.getElementById('pause-prompt').textContent"), /Abre el inventario ahora/);
-  await evaluate("document.getElementById('pause-entry').open = true");
-  await submit('pause-form', { level: 48, exp: 600000, mesos: 110000 });
+  if (overlay) {
+    await evaluate(`(() => {
+      const doc = ${panel};
+      doc.getElementById('pause-entry').open = true;
+      const fields = doc.getElementById('pause-form').elements;
+      for (const [key, value] of Object.entries({ level: 48, exp: 600000, mesos: 110000 })) {
+        fields[key].value = value;
+        fields[key].dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    })()`);
+    assert.equal(await evaluate("document.getElementById('pause-form').elements.mesos.value"), '110000');
+    assert.equal(await evaluate(panel + '.getElementById("overlay-stop").disabled'), true);
+    await evaluate(panel + '.getElementById("pause-form").requestSubmit()');
+  } else {
+    await evaluate("document.getElementById('pause-entry').open = true");
+    await submit('pause-form', { level: 48, exp: 600000, mesos: 110000 });
+  }
   await wait("document.getElementById('pause-prompt').textContent === '✓ Datos validados'", 'manual validation');
+  assert.equal(await evaluate('document.querySelector("#pause-form .pause-submit").hidden'), true);
   await setTime(15);
   await click('pause');
   await wait(current + '.pauses[0].requestedAt', 'pending resume');
@@ -94,13 +137,15 @@ export async function replayManualPause(evaluate, waitFor) {
   await click('pause');
   await wait(current + '.status === "paused"', 'no-change break');
   await setTime(19);
-  await click('skip-pause');
+  if (overlay) await evaluate(panel + '.getElementById("overlay-skip").click()');
+  else await click('skip-pause');
   await wait(current + '.status === "running"', 'explicit no-change confirmation');
   await setTime(26);
   await click('stop');
   await wait(current + '.status === "finishing"', 'review break movements');
   await evaluate(`(() => {
     document.getElementById('pause-adjustments').open = true;
+    document.querySelector('#pause-corrections details').open = true;
     document.querySelector('#pause-corrections button').click();
     const row = document.querySelector('.pause-note');
     row.querySelector('select').value = 'quest';

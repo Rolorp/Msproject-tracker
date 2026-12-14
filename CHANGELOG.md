@@ -8,11 +8,12 @@ Entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Use Add
 
 ### Added
 
+- Pause, resume, finish and enter pause readings from the overlay. Both windows share the same manual edits. [Issue #21](https://github.com/Rolorp/Msproject-tracker/issues/21)
 - Add optional explanations for break movements, including a single quest reward with EXP and mesos. These notes do not change totals. [Issue #21](https://github.com/Rolorp/Msproject-tracker/issues/21)
 
 ### Fixed
 
-- Exclude break activity from farming gains and rates. Confirm the inventory and EXP at pause and resume, show validation in both views and report break movements in history and CSV. [Issue #21](https://github.com/Rolorp/Msproject-tracker/issues/21)
+- Exclude break activity from farming gains and rates. Validate each field automatically at pause and resume. Show the no-change shortcut when available and lock confirmed break totals during review. Include break movements in history and CSV. [Issue #21](https://github.com/Rolorp/Msproject-tracker/issues/21)
 
 ## [0.10.2](https://github.com/Rolorp/Msproject-tracker/tree/v0.10.2) - 2026-12-14
 

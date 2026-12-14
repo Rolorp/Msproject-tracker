@@ -370,7 +370,7 @@ try {
     assert.deepEqual(misses, [], 'wrong or unconfirmed labels');
   } else if (process.argv.includes('--manual-pauses')) {
     const { replayManualPause } = await import('./replay-pauses.mjs');
-    await replayManualPause(evaluate, waitFor);
+    await replayManualPause(evaluate, waitFor, process.argv.includes('--overlay'));
   } else await runSyntheticReplay(evaluate);
 } finally {
   socket?.close();

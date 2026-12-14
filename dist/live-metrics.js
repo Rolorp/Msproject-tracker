@@ -1,4 +1,4 @@
-import { pausePrompt, pauseTotals } from './pauses.js?v=0.10.2';
+import { pauseTotals } from './pauses.js?v=0.10.2';
 import { activeMilliseconds } from './session.js?v=0.10.2';
 import { estimateNextLevel } from './experience.js?v=0.10.2';
 import { CLASSIC_WORLD_LEVEL_CAP } from './classic-world-exp.js?v=0.10.2';
@@ -63,7 +63,7 @@ export function liveMetrics(session, { live = {}, earnings, pickedUp, connected 
     : detail ? 'Captura parcial' : 'En vivo';
 
   return {
-    sessionId: session.id, pause: pausePrompt(session), status, detail, warmupSeconds, time: formatDuration(activeMs),
+    sessionId: session.id, status, detail, warmupSeconds, time: formatDuration(activeMs),
     level, projection, goal, remaining,
     progress: estimate ? value / (value + estimate.remainingExp) : null,
     expRate: rate == null ? null : FORMAT.format(rate), expAge: age(exp?.capturedAt),

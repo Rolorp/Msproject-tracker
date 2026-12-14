@@ -4,7 +4,7 @@ function age(seconds) {
   return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min`;
 }
 
-function mount(doc) {
+function mount(doc, attachControls) {
   doc.documentElement.lang = 'es';
   doc.title = 'MSproject · Sesión';
   const style = doc.createElement('link');
@@ -12,6 +12,7 @@ function mount(doc) {
   style.href = new URL('./session-overlay.css?v=0.10.2', import.meta.url).href;
   doc.head.append(style);
   doc.body.replaceChildren(doc.importNode(document.getElementById('overlay-template').content, true));
+  attachControls(doc);
   const field = id => doc.getElementById(id);
   const set = (id, value) => {
     const node = field(id);
@@ -20,9 +21,6 @@ function mount(doc) {
   return metrics => {
     const { expAge, mesosAge, verified, progress, warmupSeconds } = metrics;
     set('state', metrics.status);
-    field('pause-notice').hidden = !metrics.pause;
-    field('pause-notice').dataset.valid = String(!!metrics.pause?.valid);
-    set('pause-notice', metrics.pause?.text ?? '');
     field('state').dataset.live = String(metrics.status === 'En vivo');
     field('state').title = metrics.detail;
     set('clock', metrics.time);
@@ -42,7 +40,7 @@ function mount(doc) {
   };
 }
 
-export function setupSessionOverlay() {
+export function setupSessionOverlay(attachControls) {
   const controls = document.getElementById('overlay-controls');
   const button = document.getElementById('overlay-toggle');
   const hint = document.getElementById('overlay-hint');
@@ -72,12 +70,12 @@ export function setupSessionOverlay() {
     let child;
     try {
       // Both APIs require a user gesture. Never open a popup automatically on denial.
-      child = compact ? window.open('', '_blank', 'popup,width=360,height=180')
-        : await pip.requestWindow({ width: 360, height: 180 });
+      child = compact ? window.open('', '_blank', 'popup,width=380,height=218')
+        : await pip.requestWindow({ width: 380, height: 218 });
       if (!child || child.closed) throw new Error('Window unavailable');
       if (latest?.sessionId !== sessionId) return child.close();
       if (compact) child.opener = null;
-      const render = mount(child.document);
+      const render = mount(child.document, attachControls);
       render(latest);
       view = { child, render };
       child.addEventListener('pagehide', () => {

@@ -1,4 +1,4 @@
-import { setupPauseView, readPauseNotes, preparePauseAdjustments, renderPauseResults } from './pause-view.js?v=0.10.2';
+import { setupPauseView, readPauseNotes, preparePauseAdjustments, refreshPauseAdjustments, renderPauseResults } from './pause-view.js?v=0.10.2';
 import { createSession, activeMilliseconds, returnToPause, stopSession, finishSession, fillSessionDetails, sameCharacterName, matchesCapture, MAX_LEVELS_PER_SESSION } from './session.js?v=0.10.2';
 import { experienceToNext } from './experience.js?v=0.10.2';
 import { saveProfile } from './profile.js?v=0.10.2';
@@ -372,13 +372,13 @@ function render() {
     $('finish-name-hint').hidden = true;
     const form = $('finish-form');
     form.reset();
-    preparePauseAdjustments(session);
     const lastPause = session.pauses?.at(-1);
     form.elements.level.value = lastPause?.after.level ?? lastPause?.before.level ?? session.initialLevel;
     form.elements.level.min = session.initialLevel;
     capturedInputs.set(form.elements.level, form.elements.level.value);
     showFormFeedback(form);
     renderRequirements();
+    preparePauseAdjustments(session);
     initializedFinishId = session.id;
   }
   if (!isFinishing) initializedFinishId = null;
@@ -473,6 +473,9 @@ $('cancel-session').addEventListener('click', async () => {
 });
 
 $('finish-form').elements.level.addEventListener('input', renderRequirements);
+$('finish-form').addEventListener('input', event => {
+  if (/^(level$|exp$|mesos$|requirement-)/.test(event.target.name)) refreshPauseAdjustments(state.current);
+});
 $('finish-form').addEventListener('submit', async event => {
   event.preventDefault();
   showFormFeedback(event.target);
@@ -566,8 +569,8 @@ const startForm = $('start-form');
 startForm.elements.job.append(...Object.keys(JOBS).map(job => new Option(job, job)));
 startForm.elements.job.addEventListener('input', () => updateSpecializations(startForm.elements.specialization.value, startForm));
 setupImageImport(applyScreenValues);
-const updateOverlay = setupSessionOverlay();
 const pauseView = setupPauseView(() => state.current, updateState);
+const updateOverlay = setupSessionOverlay(pauseView.attachOverlay);
 const screenCapture = setupScreenCapture(() => state.current, applyScreenValues, updateOverlay, pauseView.onRead);
 $('profile-form').elements.job.addEventListener('input', () => updateSpecializations($('profile-form').elements.specialization.value));
 render();

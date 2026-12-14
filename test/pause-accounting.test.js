@@ -70,15 +70,50 @@ test('same balance shortcut is explicit and blocked by conflicting data', () => 
   assert.equal(result.netMesos, -14000);
 });
 
-test('late arrival requires confirmation and manual correction wins over OCR', () => {
+test('a delayed first wallet validates without another click and preserves earlier EXP', () => {
   const opening = pauseSession(start(), 10 * minute);
-  const late = setBoundary(opening, after, 10 * minute + 2001, 'screen');
-  assert.equal(openPause(late).before.mesos, undefined);
-  assert.equal(openPause(late).late.mesos, 80000);
-  assert.equal(canSkip(openPause(late)), false);
+  const partial = setBoundary(opening, { level: 48, exp: 600000 }, 10 * minute + 300, 'screen');
+  const late = setBoundary(partial, after, 10 * minute + 9500, 'screen');
+  assert.equal(openPause(late).before.mesos, 80000);
+  assert.equal(openPause(late).before.exp, 600000);
+  assert.equal(openPause(late).before.evidence.exp.at, 600300);
+  assert.equal(pausePrompt(late).text, '✓ Datos validados');
+  assert.equal(setBoundary(late, before, 11 * minute, 'screen'), late);
   const corrected = setBoundary(late, before, 11 * minute, 'manual');
   assert.equal(setBoundary(corrected, after, 12 * minute, 'screen'), corrected);
   assert.equal(openPause(corrected).before.evidence.mesos.source, 'manual');
+  assert.equal(openPause(corrected).before.evidence.exp.source, 'screen');
+  assert.equal(openPause(corrected).before.evidence.exp.at, 600300);
+});
+
+test('readings from before pause cannot replace an opening value or seed a missing one', () => {
+  const opening = pauseSession(start(), 10 * minute);
+  assert.equal(setBoundary(opening, before, 10 * minute - 1, 'screen'), opening);
+  const wallet = setBoundary(opening, { mesos: 0 }, 11 * minute, 'screen');
+  assert.equal(pausePrompt(wallet).text, '✓ Saldo validado · Nivel y EXP pendientes');
+  const ready = setBoundary(wallet, before, 12 * minute, 'screen');
+  assert.equal(openPause(ready).before.mesos, 0);
+  assert.equal(pausePrompt(ready).text, '✓ Datos validados');
+});
+
+test('a restored draft with an outstanding confirmation preserves the original review', () => {
+  const opening = pauseSession(start(), 10 * minute);
+  const late = openPause(pause()).before;
+  const previous = restore({ ...opening, pauses: [{ ...openPause(opening), late }] });
+  assert.equal(canSkip(openPause(previous)), false);
+  assert.equal(pausePrompt(previous).valid, false);
+  const confirmed = setBoundary(previous, late, 12 * minute, 'confirmed');
+  assert.equal(pausePrompt(confirmed).text, '✓ Datos validados');
+});
+
+test('explanations and injected corrections cannot replace measured break totals', () => {
+  const stopped = stopSession(resumeSession(pause(), 15 * minute, after), 25 * minute);
+  const saved = finishSession(stopped, { ...end, 'pause-1-exp': 0, 'pause-1-mesos': 1234,
+    pauseNotes: { 1: [{ reason: 'potions', mesos: -10000 }] } });
+  assert.deepEqual(saved.pauses[0].overrides, {});
+  assert.deepEqual(saved.pauses[0].change, { exp: 10000, mesos: -30000 });
+  assert.equal(saved.pauses[0].remaining.mesos, -20000);
+  assert.equal(saved.netMesos, 16000);
 });
 
 test('missing wallet leaves only the wallet unresolved and accepts a signed adjustment at finish', () => {
