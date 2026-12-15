@@ -78,7 +78,7 @@ In desktop Chrome or Edge, click **Compartir ventana** (Share window) and select
 
 During a session, the reader checks the bottom bar's EXP number every few seconds. Pending reads preserve the last confirmed number and capture timestamp. When two reads confirm a level-up, the EXP rate updates using the local table requirements. The rate uses active time through the last confirmed read.
 
-**Mesos netos de la sesión** (Session net mesos) shows the balance change since the start. With the inventory closed, the tracker sums pickup notices at the right edge. Reading the inventory reconciles the total to **current balance minus starting balance**. Closing it resumes counting from there. Purchases and sales also change the balance.
+**Mesos netos de la sesión** (Session net mesos) shows the balance change during active play. With the inventory closed, the tracker sums pickup notices at the right edge. Reading the inventory reconciles the total to **current balance minus starting balance minus signed break changes**. Closing it resumes counting from there. Purchases and sales also change the balance.
 
 The label changes from **Estimado por avisos** (Estimated from notices) to **Confirmado por inventario** (Confirmed by inventory) when the balance is read. Reopening the inventory in the same position triggers a read of the recognized cell. Moving it can require a few seconds of full-window searching. Keep the balance visible until confirmation appears.
 
@@ -96,19 +96,31 @@ The tracker validates street and map names against a local copy from OSMS Data E
 
 Tracker references were reviewed on December 12, 2026. The December 9 OSMS edition contains 396 map records and 377 unique street/name combinations, adding 18 combinations to the previous copy. Its skill catalog includes the four playable branches and ten second-job specializations used by the tracker. All 99 local EXP requirements match the msxp table, which still cites the November 17 client as its source. [OSMS metadata](https://osmsdataexplorer.com/data/api/v1/meta.json) · [Skill classes](https://osmsdataexplorer.com/data/api/v1/skills.json) · [EXP table](https://msxp.pages.dev/exp-table)
 
+### Taking a break
+
+Click **Pausar** to stop active time immediately. Open the inventory as soon as the prompt appears. EXP comes from the HUD. Wait for **✓ Datos validados** in the tracker or overlay before changing your balance or progress. The tracker keeps each first valid reading automatically, even if you open the inventory several seconds later. If you already made a purchase, enter the original balance. Use **Revisar o completar datos** in the tracker or **Completar datos** in the overlay. Both windows share your edits. **Confirmar lectura** appears below the fields when you edit them. You can also import an image in the main window.
+
+Click **Reanudar** with the inventory open. The timer resumes automatically once both readings are complete. **Reanudar sin cambios** is an explicit declaration that neither EXP nor mesos changed. The tracker hides this shortcut on conflicting readings. You can finish directly from pause. If a boundary was missed, enter the signed break change under **Revisar variaciones de las pausas** at finish. An unresolved change leaves its corresponding result pending.
+
+The review shows read-only totals for each confirmed break. A purchase appears as a loss. A reward appears as a gain. EXP includes any level changes. The results and CSV include break changes separately. Open **Detallar motivos (opcional)** and use **Añadir movimiento** to explain a change without applying it again. A **Recompensa de quest** row can include both EXP and mesos. Enter transfers and inventory costs for active play only. Raw start-to-finish changes remain available for comparison. Time-based rates always use the active gains. Selecting total time includes breaks only in the duration.
+
+### Finishing
+
+While playing, a lower inventory balance must appear in two distinct recent frames before it can lower the live rate. The tracker keeps the previous balance during verification. Actual spending during play can still produce a negative rate. The first valid readings at pause, resume and final review keep their existing behavior.
+
 Clicking **Finalizar** (Finish) freezes the timer. A complete level, EXP, and balance capture up to two seconds old is reused. Otherwise, another read runs with the timer stopped. If mesos are missing, the final field displays a prompt and capture continues searching automatically. Open the inventory or enter mesos manually. Click **Calcular y guardar** (Calculate and save) to record the session or **Cancelar sesión sin guardar** (Cancel session without saving) to discard it. Capture can be stopped in the app or browser. Reloading requests capture permission again. OCR runs in the browser, and history stores confirmed values. Photos can also complete or correct fields before saving.
 
 If EXP is missing at the end, the tracker retries the bar up to twice. Manual corrections take priority. Sessions without a linked profile may show a warning if the reader adds or omits a trailing letter in the name. The starting name is preserved. Check the fields before saving. Detecting another character reports a conflict so you can review the shared window.
 
 ## Testing the session overlay
 
-Start a session and click **Abrir overlay** below the timer in a desktop browser with [Document Picture-in-Picture](https://developer.mozilla.org/en-US/docs/Web/API/Document_Picture-in-Picture_API). Move or resize the window as needed. Keep the tracker tab open. Closing the overlay leaves the session running. **Finalizar** closes it. When Picture-in-Picture is unavailable, **Abrir ventana compacta** opens an ordinary window that may sit behind the game.
+Start a session and click **Abrir overlay** below the timer in a desktop browser with [Document Picture-in-Picture](https://developer.mozilla.org/en-US/docs/Web/API/Document_Picture-in-Picture_API). Move or resize the window as needed. Keep the tracker tab open. Closing the overlay leaves the session running. **Finalizar** freezes the clock and keeps the overlay open for review. Open the inventory when prompted. Check the final level, EXP and balance before saving. When Picture-in-Picture is unavailable, **Abrir ventana compacta** opens an ordinary window that may sit behind the game.
 
 The overlay shows active time, EXP/h, one net mesos/h rate, level progress and time to the next level. Rates appear after one active minute. The timestamps show the age of the last reading. **Inventario** identifies a confirmed amount. **Estimado** identifies a total updated from pickup notices. The tracker keeps the last confirmed EXP visible when capture becomes stale. Start with windowed or borderless mode. Exclusive fullscreen visibility and Nexon's policy on this use remain unconfirmed.
 
-The main tab owns the session, capture, local OCR and inventory reconciliation. [Live metrics](dist/live-metrics.js) builds a shared display snapshot for the main panel and [overlay](dist/session-overlay.js) on each existing refresh. The floating view only renders that snapshot. It receives no video frames, requests no capture permissions and makes no storage writes. The implementation uses browser windows without accessing game memory, modifying the client or sending gameplay inputs.
+The main tab owns the session, capture, local OCR and inventory reconciliation. [Live metrics](dist/live-metrics.js) builds a shared display snapshot for the main panel and [overlay](dist/session-overlay.js) on each existing refresh. The overlay shows that snapshot. Its play/pause button changes with session state. While waiting for a resume reading, the same control cancels the request. After Stop, use the disk to save, the arrow to return to the paused session or the trash can to discard after confirmation. The disk activates when the main form has valid inputs. Edit the values and add optional notes in that form. Saving or discarding closes the overlay. The overlay forwards these actions to the main tab. It receives no video frames, requests no capture permissions and makes no storage writes. The implementation uses browser windows without accessing game memory, modifying the client or sending gameplay inputs.
 
-For local review, run `npm ci` and `npm start` on this branch. Use `http://localhost:3000` in a separate browser profile for an empty history. Run `node scripts/replay-capture.mjs --slow --overlay` with a Chromium build supporting Document Picture-in-Picture to check the synthetic capture matrix and the 1440p overlay. The replay verifies warm-up, inventory reconciliation, rate and projection parity, and closure on finish. Separately check actual window stacking on each target OS.
+For local review, run `npm ci` and `npm start` on this branch. Use `http://localhost:3000` in a separate browser profile for an empty history. Run `node scripts/replay-capture.mjs --slow --overlay` with a Chromium build supporting Document Picture-in-Picture to check the synthetic capture matrix and the 1440p overlay. The replay verifies warm-up, inventory reconciliation, rate and projection parity, and final inventory review. Separately check actual window stacking on each target OS.
 
 ## Calculations
 
@@ -118,9 +130,9 @@ The table stores one requirement per line to support patch comparisons in Git. E
 
 To verify that version's curve, levels 1–5 have fixed values. For levels 6–50, the formula is `b × (b + 19)`, where `b` is the integer part of `level² / 3`. For levels 51–89, multiply the previous requirement by `1.0548`, and for levels 90–99 by `2.1`. Both ranges discard fractional parts at every step. When a patch changes the curve, update the affected values and the reference in the file.
 
-Net mesos equal final balance minus starting balance, minus external deposits, plus external withdrawals, minus the cost of inventory consumables used during the session. Purchases paid during the session already reduce the balance and are counted once. The result measures the adjusted net balance change, including sales collected during that period. Items awaiting sale are outside this calculation.
+Net mesos equal final balance minus starting balance, minus signed break changes, minus external deposits, plus external withdrawals, minus the cost of inventory consumables used during the session. Purchases paid during the session already reduce the balance and are counted once. The result measures the adjusted net balance change, including sales collected during that period. Items awaiting sale are outside this calculation.
 
-Each hourly rate equals the gain multiplied by 3,600,000 and divided by duration in milliseconds. History shows active-time rates. The detail view also offers total time.
+Subtract signed EXP changes during breaks, including any levels crossed. Each hourly rate equals the gain multiplied by 3,600,000 and divided by duration in milliseconds. History shows active-time rates. The detail view also offers total time.
 
 ## Verification
 

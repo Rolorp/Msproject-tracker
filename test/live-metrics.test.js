@@ -20,7 +20,7 @@ test('both views wait for 60 active seconds, even after a pause', () => {
   assert.equal(frozen.expRate, null);
   assert.equal(frozen.mesosRate, null);
   assert.doesNotMatch(frozen.projection, /Nivel 47/);
-  const resumed = resumeSession(paused, 120_999);
+  const resumed = resumeSession(paused, 120_999, {}, 'unchanged');
   const ready = liveMetrics(resumed, input, 121_000);
   assert.equal(ready.time, '00:01:00');
   assert.equal(ready.expRate, '200.000');
