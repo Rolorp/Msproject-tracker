@@ -1,10 +1,10 @@
-import { openPause } from './pauses.js?v=0.11.0';
-import { createOcrWorker } from './ocr-worker.js?v=0.11.0';
-import { panelPixels } from './ocr-pixels.js?v=0.11.0';
-import { PICKUP_WIDTH, PICKUP_HEIGHT, PICKUP_SEARCH_HEIGHT, parsePickupMesos, pickupRows, pickupArrivals, pickupRowBounds, pickupRowSimilarity, pickupStackCandidates, preferredPickupBand } from './pickup-log.js?v=0.11.0';
-import { isWalletVisible } from './ocr-image.js?v=0.11.0';
-import { createMesosCounter } from './session.js?v=0.11.0';
-import { locatePickupNotices, followPickupNotices, matchNoticeAmount } from './pickup-notices.js?v=0.11.0';
+import { openPause } from './pauses.js?v=0.11.1';
+import { createOcrWorker } from './ocr-worker.js?v=0.11.1';
+import { panelPixels } from './ocr-pixels.js?v=0.11.1';
+import { PICKUP_WIDTH, PICKUP_HEIGHT, PICKUP_SEARCH_HEIGHT, parsePickupMesos, pickupRows, pickupArrivals, pickupRowBounds, pickupRowSimilarity, pickupStackCandidates, preferredPickupBand } from './pickup-log.js?v=0.11.1';
+import { isWalletVisible } from './ocr-image.js?v=0.11.1';
+import { createMesosCounter } from './session.js?v=0.11.1';
+import { locatePickupNotices, followPickupNotices, matchNoticeAmount } from './pickup-notices.js?v=0.11.1';
 
 const SAMPLE_MS = 75;
 const MAX_QUEUE = 24;
