@@ -1,10 +1,10 @@
-import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryLabelRegions, inventoryFooterRegions, hudGaugeRegions, levelBadges, hudIdentityBox, hudLevelBox, minimapLocationBands, minimapHeaderRegions } from './ocr-panels.js?v=0.11.0';
-import { extractValues, layoutText, OCR_FIELDS, parseHudExp } from './ocr-parser.js?v=0.11.0';
-import { corroboratedHudAmount, extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, selectHudExperience, mergeReadings } from './ocr-evidence.js?v=0.11.0';
-import { balanceDigits, minimapNumeral, resizePixels, panelPixels, trimBalanceBorders } from './ocr-pixels.js?v=0.11.0';
-import { parseClass, parseOcrClass } from './jobs.js?v=0.11.0';
-import { canKeepLevel } from './experience.js?v=0.11.0';
-import { canonicalMapLabel } from './map-catalog.js?v=0.11.0';
+import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryLabelRegions, inventoryFooterRegions, hudGaugeRegions, levelBadges, hudIdentityBox, hudLevelBox, minimapLocationBands, minimapHeaderRegions } from './ocr-panels.js?v=0.11.1';
+import { extractValues, layoutText, OCR_FIELDS, parseHudExp } from './ocr-parser.js?v=0.11.1';
+import { corroboratedHudAmount, extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, selectHudExperience, mergeReadings } from './ocr-evidence.js?v=0.11.1';
+import { balanceDigits, minimapNumeral, resizePixels, panelPixels, trimBalanceBorders } from './ocr-pixels.js?v=0.11.1';
+import { parseClass, parseOcrClass } from './jobs.js?v=0.11.1';
+import { canKeepLevel } from './experience.js?v=0.11.1';
+import { canonicalMapLabel } from './map-catalog.js?v=0.11.1';
 
 function imagePixels(image) {
   const canvas = document.createElement('canvas');
