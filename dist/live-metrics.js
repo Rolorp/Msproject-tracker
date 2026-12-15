@@ -54,6 +54,7 @@ export function liveMetrics(session, { live = {}, earnings, pickedUp, connected 
   const paused = session.status === 'paused';
   const unresolved = [excluded.exp == null && 'EXP', excluded.mesos == null && 'mesos'].filter(Boolean);
   const detail = paused ? 'En pausa' : unresolved.length ? 'Pausa pendiente · ' + unresolved.join(' y ') : !connected ? 'Captura detenida'
+    : live.pendingWallet ? 'Confirmando saldo de mesos'
     : !pickedUp?.lastFrameAt || now - pickedUp.lastFrameAt > 2500 ? 'Esperando fotogramas'
     : pickedUp.lastUnreadableAt > (pickedUp.lastPickupAt ?? 0) && now - pickedUp.lastUnreadableAt < 5000
       ? 'Aviso visible con cifra ilegible' : '';

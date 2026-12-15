@@ -751,7 +751,23 @@ dialog::backdrop {
 #pause-entry, #pause-adjustments, #result-pauses { margin-top:1rem; border-top:1px solid var(--line); padding-top:1rem }
 #pause-entry summary, #pause-adjustments summary, #result-pauses summary { color:var(--accent); cursor:pointer }
 #pause-corrections .field-row { margin-bottom:.8rem }
-#pause-breakdown p { font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
+#pause-breakdown { margin-top:1rem; font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
+#pause-breakdown section { display:grid; grid-template-columns:1fr 3fr; align-items:center; gap:.5rem; border-bottom:1px solid var(--line); padding:1rem }
+#pause-breakdown section:first-child { background:#1e3329; border-radius:.6rem; border:1px solid #405b4c }
+#pause-breakdown :is(h3,dl,dd,p) { margin:0 }
+#pause-breakdown h3 { font-size:1rem }
+#pause-breakdown dl { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.5rem }
+#pause-breakdown dt, #pause-breakdown p { color:var(--muted); font-size:.875rem }
+#pause-breakdown dd { font-weight:600 }
+#pause-breakdown section:first-child dd { font-size:1.2rem }
+#pause-breakdown .gain { color:var(--accent) }
+#pause-breakdown .loss { color:#ffb4a9 }
+#pause-breakdown p { grid-column:2 }
+@media (max-width:740px) {
+  #pause-breakdown section, #pause-breakdown dl { grid-template-columns:1fr }
+  #pause-breakdown p { grid-column:1 }
+  #pause-breakdown dl div { display:flex; align-items:baseline; gap:.5rem; justify-content:space-between }
+}
 #pause-help { white-space:pre-line }
 #pause-actions button, #pause-panel button, #timer-controls button { max-width:100%; overflow-wrap:anywhere }
 #timer-controls { flex-wrap:wrap }

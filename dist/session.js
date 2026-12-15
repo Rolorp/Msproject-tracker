@@ -121,6 +121,26 @@ export function recordLiveProgress(previous, values, session, capturedAt) {
   return next;
 }
 
+// A single low OCR result can reverse the displayed rate until the next scan.
+// Compare to the last actual wallet (including the resume boundary), never to
+// pickup estimates. Partial callbacks for a frame share its original state.
+export function recordScreenProgress(previous, values, session, capturedAt, videoTime) {
+  const { pendingWallet, ...confirmed } = previous;
+  const value = values.mesos;
+  const lower = Number.isSafeInteger(value) && value >= 0 && value < (previous.mesos?.value ?? session.initialMesos);
+  const recent = pendingWallet && pendingWallet.resumedAt === session.resumedAt &&
+    capturedAt - pendingWallet.at <= 10000;
+  if (lower && !(recent && pendingWallet.value === value &&
+      capturedAt > pendingWallet.at && videoTime !== pendingWallet.videoTime)) {
+    const next = recordLiveProgress(confirmed, { ...values, mesos: undefined }, session, capturedAt);
+    next.pendingWallet = { value, at: capturedAt, resumedAt: session.resumedAt, videoTime };
+    return next;
+  }
+  const next = recordLiveProgress(confirmed, values, session, capturedAt);
+  if (recent && value == null && values.inventory !== 'missing') next.pendingWallet = pendingWallet;
+  return next;
+}
+
 export function freshFinishReading(reading, endedAt) {
   if (!reading || !Number.isFinite(reading.capturedAt) || reading.capturedAt > endedAt || endedAt - reading.capturedAt > 2000) return null;
   const { level, exp, mesos } = reading.values;

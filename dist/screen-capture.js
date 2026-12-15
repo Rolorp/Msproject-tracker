@@ -1,7 +1,7 @@
 import { boundaryKey, boundaryPoint, complete, openPause } from './pauses.js?v=0.10.2';
 import { recognizeSessionFrame, isWalletVisible } from './ocr-image.js?v=0.10.2';
 import { createOcrWorker } from './ocr-worker.js?v=0.10.2';
-import { freshFinishReading, recordLiveProgress, sameCharacterName, matchesCapture } from './session.js?v=0.10.2';
+import { freshFinishReading, recordLiveProgress, recordScreenProgress, sameCharacterName, matchesCapture } from './session.js?v=0.10.2';
 import { setupCaptureZones } from './screen-zones.js?v=0.10.2';
 import { liveMetrics, STALE_AFTER } from './live-metrics.js?v=0.10.2';
 import { pickupRegions } from './pickup-log.js?v=0.10.2';
@@ -81,7 +81,8 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
       ? `Barra inferior${diagnosis.expMarked ? ' · zona marcada' : ''} · EXP leída hace ${age(diagnosis.capturedAt)} s`
       : tracking && live.exp ? `Última EXP confirmada ${FORMAT.format(live.exp.value)} · hace ${age(live.exp.capturedAt)} s`
       : 'Número de EXP pendiente · comprueba la barra o pulsa Marcar zonas';
-    const mesosText = diagnosis?.inventory === 'read'
+    const confirming = tracking && !!live.pendingWallet;
+    const mesosText = confirming ? 'Verificando un saldo menor con otra lectura' : diagnosis?.inventory === 'read'
       ? `Saldo leído hace ${age(balanceAt)} s`
       : diagnosis?.inventory === 'pending' ? (connection?.reading && !diagnosis?.interrupted
         ? 'Buscando saldo…' : 'Saldo pendiente · lectura interrumpida')
@@ -104,7 +105,7 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
     for (const [id, text, ready] of [
       ['capture-window-state', windowText, connection?.frameState === 'received'],
       ['capture-exp-state', connection ? expText : 'Pendiente de captura', !!detectedExp && recent(diagnosis.capturedAt)],
-      ['capture-mesos-state', (connection ? mesosText : 'Pendiente de captura') + (tracking && diagnosis?.inventory !== 'read' ? previous(live.mesos) : ''), diagnosis?.inventory === 'read' && recent(balanceAt)],
+      ['capture-mesos-state', (connection ? mesosText : 'Pendiente de captura') + (tracking && diagnosis?.inventory !== 'read' ? previous(live.mesos) : ''), !confirming && diagnosis?.inventory === 'read' && recent(balanceAt)],
       ['capture-character-state', characterText, !!identity && !missing],
       ['capture-map-state', location?.map
         ? (location.mapConfirmed ? location.map : `Por confirmar · ${location.map}`)
@@ -247,6 +248,7 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
     const progress = recordLiveProgress({ ...live, level: values.level ?? live.level }, values, session, at);
     if (values.exp != null) progress.exp.capturedAt = point.evidence.exp.at;
     if (values.mesos != null) progress.mesos.capturedAt = point.evidence.mesos.at;
+    delete progress.pendingWallet;
     live = progress;
   }
 
@@ -429,8 +431,8 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
               } else if (!readDetails || reading.name && matchesCapture(session, reading)) {
                 // All partial results belong to one frame. A second field
                 // arriving must not count as another confirmation of a level.
-                live = recordLiveProgress(liveBeforeFrame, reading, session, capturedAt);
-                if (live.mesos?.capturedAt === capturedAt) {
+                live = recordScreenProgress(liveBeforeFrame, reading, session, capturedAt, current.lastVideoTime);
+                if (live.mesos !== liveBeforeFrame.mesos && live.mesos?.capturedAt === capturedAt) {
                   earnings?.wallet(live.mesos.value, capturedAt);
                   pickups.watchWallet(session.id, reading.balanceBox, scale);
                 }
@@ -515,14 +517,15 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
         }
         if (values.name) current.characterName = values.name;
         const previousExp = liveBeforeFrame.exp;
-        live = recordLiveProgress(liveBeforeFrame, values, session, capturedAt);
-        if (live.mesos?.capturedAt === capturedAt) {
+        live = recordScreenProgress(liveBeforeFrame, values, session, capturedAt, current.lastVideoTime);
+        if (live.mesos !== liveBeforeFrame.mesos && live.mesos?.capturedAt === capturedAt) {
           earnings?.wallet(live.mesos.value, capturedAt);
           pickups.watchWallet(session.id, values.balanceBox, scale);
         } else if (!expired && values.inventory === 'missing') earnings?.closed(capturedAt);
         latestReading = {
           capturedAt,
           values: { ...retainIdentity(current.details, values), name: current.characterName,
+            mesos: live.pendingWallet ? undefined : values.mesos,
             exp: live.exp !== previousExp ? values.exp : undefined }
         };
         notice = timedOut ? 'Se agotó el tiempo de lectura. Se conservaron los valores detectados.'
@@ -535,7 +538,10 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
       const mapMissing = readMap && !values.mapConfirmed && values.mapVisible;
       const identityMissing = readDetails && !current.detailsRead &&
         (values.exp !== undefined || values.name || values.job);
-      if (phase !== 'finishing' && !previousReading && (balanceMissing || mapMissing || identityMissing)) retry = values;
+      if (phase !== 'finishing' && !previousReading) {
+        if (phase === 'running' && live.pendingWallet?.at === capturedAt) retry = { ...values, mesos: undefined };
+        else if (balanceMissing || mapMissing || identityMissing) retry = values;
+      }
     } catch {
       if (connection === current && current.worker) {
         current.worker.terminate();
@@ -692,7 +698,7 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
           // frame is still being read. Do not reuse the preceding balance.
           const newest = Math.max(live.exp?.capturedAt ?? 0, live.mesos?.capturedAt ?? 0,
             pickups.snapshot(session.id)?.lastPickupAt ?? 0);
-          const recent = latestReading?.capturedAt >= newest && !live.pendingLevel &&
+          const recent = latestReading?.capturedAt >= newest && !live.pendingLevel && !live.pendingWallet &&
             freshFinishReading(latestReading, session.endedAt);
           if (recent) {
             applyReview(recent.values, recent.capturedAt, true);

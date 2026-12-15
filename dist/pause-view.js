@@ -306,47 +306,39 @@ export function refreshPauseAdjustments(session) {
   }
 }
 
-function pointSource(point) {
-  const sources = { screen: 'captura', manual: 'manual', finish: 'formulario final' };
-  const labels = pointFields.map(key => sources[point?.evidence?.[key]?.source] ?? 'pendiente');
-  if (new Set(labels).size === 1) return labels[0];
-  return ['nivel', 'EXP', 'mesos'].map((field, i) => field + ' ' + labels[i]).join(', ');
-}
-
 export function renderPauseResults(result) {
   const root = $('pause-breakdown');
   root.replaceChildren();
   $('result-pauses').hidden = !result.pauses?.length;
   if (!result.pauses?.length) return;
-  const line = (label, exp, mesos) => {
-    const p = document.createElement('p');
-    p.textContent = label + ' · EXP ' + delta(exp) + ' · Mesos ' + delta(mesos);
-    root.append(p);
-  };
-  const total = result.pauseTotals;
-  line('En pausa · ' + formatDuration(total.ms), total.exp, total.mesos);
-  for (const item of result.pauses) {
-    const duration = item.duration ?? item.endedAt - item.startedAt;
-    const title = item.legacy ? 'Registro anterior' : 'Pausa ' + item.id;
-    const note = Object.keys(item.overrides).length ? ' · Corrección manual' :
-      item.unchanged ? ' · Sin cambios' : '';
-    line(title + ' · ' + formatDuration(duration) + note, item.change.exp, item.change.mesos);
-    if (!item.legacy && !item.unchanged) {
-      const source = document.createElement('p');
-      source.className = 'form-hint';
-      source.textContent = 'Inicio de pausa · ' + pointSource(item.before) + ' · Fin de pausa · ' + pointSource(item.after);
-      root.append(source);
-    }
-    for (const entry of item.notes) {
-      const row = document.createElement('p');
-      row.className = 'form-hint';
-      row.textContent = [reasons[entry.reason], entry.exp != null && 'EXP ' + delta(entry.exp),
-        entry.mesos != null && 'Mesos ' + delta(entry.mesos)].filter(Boolean).join(' · ');
-      root.append(row);
-    }
-    if (item.notes.length && (item.remaining.exp || item.remaining.mesos)) {
-      line('Sin clasificar', item.remaining.exp, item.remaining.mesos);
-    }
+  function add(parent, tag, text) {
+    const node = document.createElement(tag);
+    node.textContent = text;
+    parent.append(node);
+    return node;
   }
-  line('Variación global sin ajustes', result.rawExp, result.rawMesos);
+  function row(title, ms, { exp, mesos }) {
+    const section = add(root, 'section', '');
+    add(section, 'h3', title);
+    const list = add(section, 'dl', '');
+    for (const [label, value, change] of [['Tiempo pausado', formatDuration(ms)],
+      ['Variación de EXP', delta(exp), exp], ['Variación de mesos', delta(mesos), mesos]]) {
+      const field = add(list, 'div', '');
+      add(field, 'dt', label);
+      const number = add(field, 'dd', value);
+      if (change) number.className = change > 0 ? 'gain' : 'loss';
+    }
+    return section;
+  }
+  row('Pausa total', result.pauseTotals.ms, result.pauseTotals);
+  for (const item of result.pauses) {
+    const title = item.legacy ? 'Registro anterior' : 'Pausa ' + item.id;
+    const section = row(title, item.duration ?? item.endedAt - item.startedAt, item.change);
+    if (Object.keys(item.overrides).length) add(section, 'p', 'Corrección manual');
+    else if (item.unchanged) add(section, 'p', 'Sin cambios');
+    const note = (label, { exp, mesos }) => add(section, 'p', [label,
+      exp != null && 'EXP ' + delta(exp), mesos != null && 'Mesos ' + delta(mesos)].filter(Boolean).join(' · '));
+    for (const entry of item.notes) note(reasons[entry.reason], entry);
+    if (item.notes.length && (item.remaining.exp || item.remaining.mesos)) note('Sin clasificar', item.remaining);
+  }
 }

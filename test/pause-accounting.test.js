@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createMesosCounter, returnToPause, createSession, pauseSession, resumeSession, stopSession, finishSession, recordLiveProgress } from '../dist/session.js';
+import { createMesosCounter, returnToPause, createSession, pauseSession, resumeSession, stopSession, finishSession, recordLiveProgress, recordScreenProgress } from '../dist/session.js';
 
 import { boundaryKey, cancelResume, canSkip, openPause, pausePrompt, requestResume, setBoundary } from '../dist/pauses.js';
 import { liveMetrics } from '../dist/live-metrics.js';
@@ -206,4 +206,50 @@ test('an unchanged break cannot shorten the live one-minute warm-up', () => {
   const ready = liveMetrics(resumed, context, 330000);
   assert.equal(ready.expRate, '600.000');
   assert.equal(ready.mesosRate, '600.000');
+});
+
+test('one low frame after two breaks cannot reverse the live rate or change saved earnings', () => {
+  const point = (mesos, exp = 1000) => ({ level: 49, mesos, exp });
+  const session = createSession(point(100000), 0, 'sample');
+  const first = resumeSession(pauseSession(session, 100000, point(100500)), 222000, point(100286, 1233));
+  const resumed = resumeSession(pauseSession(first, 322000, point(101000, 1233)), 367000, point(91000, 1233));
+  const earnings = createMesosCounter(session.initialMesos);
+  let live = recordLiveProgress({}, point(91000, 1233), resumed, resumed.resumedAt);
+  earnings.beginFrame(resumed.resumedAt);
+  earnings.wallet(91000, resumed.resumedAt);
+  function frame(at, value, videoTime) {
+    earnings.beginFrame(at);
+    live = recordScreenProgress(live, value, resumed, at, videoTime);
+    if (live.mesos.capturedAt === at) earnings.wallet(live.mesos.value, at);
+    return liveMetrics(resumed, { live, earnings, connected: true }, at);
+  }
+  const suspect = frame(387000, point(81000, 1500), 10);
+  assert.equal(suspect.gained, '1214');
+  assert.equal(suspect.mesosRate, '19.865');
+  assert.equal(live.exp.value, 1500);
+  assert.equal(live.mesos.capturedAt, 367000);
+  assert.equal(frame(387001, point(81000, 1500), 10).gained, '1214');
+  assert.equal(frame(390000, point(91000, 1500), 13).gained, '1214');
+  assert.equal(live.pendingWallet, undefined);
+  const last = point(91317, 3520);
+  assert.equal(frame(605000, last, 228).gained, '1531');
+  const result = finishSession(stopSession(resumed, 605000), last);
+  assert.deepEqual(result.pauseTotals, { ms: 167000, exp: 233, mesos: -10214 });
+  assert.equal(result.netMesos, 1531);
+  assert.equal(result.expGained, 2287);
+});
+
+test('a repeated real loss including zero is accepted only across distinct recent live frames', () => {
+  const session = start();
+  const read = (previous, at, videoTime, mesos = 0) =>
+    recordScreenProgress(previous, { mesos }, session, at, videoTime);
+  const low = read({}, 1000, 1);
+  assert.equal(low.mesos, undefined);
+  assert.equal(read(low, 1000, 2).mesos, undefined);
+  assert.equal(read(low, 1100, 1).mesos, undefined);
+  assert.equal(read(low, 1100, 2, 1).mesos, undefined);
+  assert.equal(read(low, 20000, 20).mesos, undefined);
+  assert.equal(read({ ...low, pendingWallet: { ...low.pendingWallet, resumedAt: -1 } }, 1200, 2).mesos, undefined);
+  assert.deepEqual(read(low, 1200, 2).mesos, { value: 0, capturedAt: 1200 });
+  assert.equal(read(low, 1200, 2, 100001).mesos.value, 100001);
 });

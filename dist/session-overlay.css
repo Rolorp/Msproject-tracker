@@ -129,8 +129,8 @@ button:hover:not(:disabled) { filter:brightness(1.2) }
 .transport { display:flex; gap:7px; margin-left:auto }
 .transport button { padding:0; display:grid; place-items:center; width:32px; height:30px }
 .transport svg { width:16px; height:16px; fill:currentColor }
-#overlay-pause { background:var(--accent); color:#182b15 }
-#overlay-stop { background:#462b2b; color:#ffb4a9; border-color:#87514b }
+#overlay-save, #overlay-pause { background:var(--accent); color:#182b15 }
+#discard-yes, #overlay-discard, #overlay-stop { background:#462b2b; color:#ffb4a9; border-color:#87514b }
 #overlay-pause:not([data-icon="play"]) .play,
 #overlay-pause:not([data-icon="pause"]) .pause,
 #overlay-pause:not([data-icon="cancel"]) .cancel { display:none }
@@ -153,3 +153,12 @@ input::-webkit-inner-spin-button { appearance:none }
   dl { padding-block:5px }
   main:has(#pause-notice:not([hidden])) :is(#exp-age,#source,progress) { display:none }
 }
+
+#overlay-finish svg { fill:none; stroke:currentColor; stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round }
+#finish-review:not([hidden]) ~ * { display:none }
+#finish-review { display:grid; gap:10px; padding-block:10px; border-top:1px solid var(--line); line-height:1.4 }
+#finish-prompt { color:var(--gold); font-weight:600 }
+#finish-prompt[data-ready="true"] { color:var(--accent) }
+#finish-values { font-size:14px; font-weight:600; overflow-wrap:anywhere }
+#confirm-discard { display:flex; align-items:center; gap:6px; flex-wrap:wrap }
+#discard-yes { margin-left:auto }

@@ -36,7 +36,7 @@ The synthetic matrix uses fullscreen and shifted layouts at 720p, 1080p, 1440p a
 | Active time | Rates remain in warm-up until 60 active seconds. A pause preserves the active duration. |
 | EXP | Compare digits with the bottom bar. Exercise short values, a temporarily hidden level and a level transition. |
 | Inventory | Move, close and reopen the window. Confirm the estimate resets to the observed balance change, including zero, and resumes without double counting. |
-| Overlay | Compare rates, projection, source and timestamps in both views. Close the overlay independently, then verify closing behavior on finish. |
+| Overlay | Compare rates, projection, source and timestamps in both views. Close the overlay independently, then reopen it. Stop with the inventory closed. Confirm the frozen timer and disabled save button. Open the inventory and check the values. Verify that save closes both review views. |
 | Final form | Exercise a recent complete frame, a stale frame, a missing balance and manual correction. Check the stopped time, saved result and cancellation without saving. |
 
 ## Evaluating map recognition
@@ -51,8 +51,10 @@ Use [the audit](capture-audit-and-plan.md) for reproduction details and [the cha
 
 The [accounting tests](../test/pause-accounting.test.js) reproduce the level 48 to 49 purchase and reward example in [#21](https://github.com/Rolorp/Msproject-tracker/issues/21). Expect +17,000 active EXP and +16,000 active mesos over twenty minutes. Ending at the end of the break yields +10,000 of each.
 
-The [pause replay](../scripts/replay-pauses.mjs) verifies the frozen timer, fresh HUD and wallet, pending states, automatic resume and overlay in both layouts. The break changes EXP by +3,232 and the wallet by −92,261. An old +4 notification stays visible. Check that the only active gain is the subsequent four-meso balance increase and that immediate finish saves that newer value. At 1440p the inventory appears five seconds after pausing. Verify automatic validation in both views, with the original EXP intact. Omit the overlay flag on browsers without Document Picture-in-Picture.
+The [pause replay](../scripts/replay-pauses.mjs) verifies the frozen timer, fresh HUD and wallet, pending states, automatic resume and overlay in both layouts. The break changes EXP by +3,232 and the wallet by −92,261. An old +4 notification stays visible. Check that the only active gain is the subsequent four-meso balance increase and that immediate finish saves that newer value. At 1440p the inventory appears five seconds after pausing. Verify automatic validation in both views, with the original EXP intact. The 1440p layouts also inject a single balance 10,000 below the resume checkpoint. Both views must hold zero until the next real increase of four. Omit the overlay flag on browsers without Document Picture-in-Picture.
 
 The manual replay with an overlay enters the opening values in the floating window and checks the shared draft in the tracker. It resumes from the tracker, uses the overlay shortcut during a second break, adds a quest reward and verifies the saved rates and CSV. Also test the compact popup manually. Edit in either window, discard a draft, and finish while paused. Check that the signed changes update when the final values arrive, and that reason rows cannot replace measured totals.
 
-The manual replay crosses a level during a break, adds a second unchanged break and records one quest with both currencies. Check that the signed breakdown appears in the results and CSV without changing either hourly rate.
+Check the total row, labeled duration, signed EXP and mesos for each break, and optional reasons. The overlay replay also returns to pause, cancels a discard and confirms a discard without adding to history.
+
+The two-break regression test uses a 122-second break with +233 EXP and −214 mesos and a 45-second break with −10,000 mesos. A simulated low reading during active play must leave the live wallet intact. The saved result should show 2,287 active EXP and 1,531 active mesos. The synthetic error demonstrates one possible cause of a transient drop. A result screen alone cannot identify the original OCR value.

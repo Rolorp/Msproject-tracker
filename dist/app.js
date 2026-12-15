@@ -475,21 +475,33 @@ $('cancel-session').addEventListener('click', async () => {
 $('finish-form').elements.level.addEventListener('input', renderRequirements);
 $('finish-form').addEventListener('input', event => {
   if (/^(level$|exp$|mesos$|requirement-)/.test(event.target.name)) refreshPauseAdjustments(state.current);
+  screenCapture.refresh();
 });
 $('finish-form').addEventListener('submit', async event => {
   event.preventDefault();
   showFormFeedback(event.target);
   const data = Object.fromEntries(new FormData(event.target));
   const session = state.current;
-  if (session?.status !== 'finishing') return;
-  data.pauseNotes = readPauseNotes();
-  const pickupSummary = await screenCapture.getPickupSummary(session.id);
-  const saved = await updateState(current => {
-    if (current.current?.id !== session.id || current.current?.endedAt !== session.endedAt) return current;
-    const completed = finishSession(current.current, { ...data, pickupSummary });
-    return { ...current, current: null, history: [completed, ...current.history] };
-  });
-  if (saved && !state.current) resetSessionInputs();
+  const form = event.target;
+  if (session?.status !== 'finishing' || form.getAttribute('aria-busy') === 'true') return;
+  const actions = [form.querySelector('[type="submit"]'), $('continue'), $('cancel-session')];
+  form.setAttribute('aria-busy', 'true');
+  for (const action of actions) action.disabled = true;
+  screenCapture.refresh();
+  try {
+    data.pauseNotes = readPauseNotes();
+    const pickupSummary = await screenCapture.getPickupSummary(session.id);
+    const saved = await updateState(current => {
+      if (current.current?.id !== session.id || current.current?.endedAt !== session.endedAt) return current;
+      const completed = finishSession(current.current, { ...data, pickupSummary });
+      return { ...current, current: null, history: [completed, ...current.history] };
+    });
+    if (saved && !state.current) resetSessionInputs();
+  } finally {
+    form.removeAttribute('aria-busy');
+    for (const action of actions) action.disabled = false;
+    screenCapture.refresh();
+  }
 });
 
 for (const id of ['start-form', 'finish-form']) {
@@ -571,7 +583,7 @@ startForm.elements.job.addEventListener('input', () => updateSpecializations(sta
 setupImageImport(applyScreenValues);
 const pauseView = setupPauseView(() => state.current, updateState);
 const updateOverlay = setupSessionOverlay(pauseView.attachOverlay);
-const screenCapture = setupScreenCapture(() => state.current, applyScreenValues, updateOverlay, pauseView.onRead);
+const screenCapture = setupScreenCapture(() => state.current, applyScreenValues, metrics => updateOverlay(metrics, state.current), pauseView.onRead);
 $('profile-form').elements.job.addEventListener('input', () => updateSpecializations($('profile-form').elements.specialization.value));
 render();
 setInterval(updateClock, 250);

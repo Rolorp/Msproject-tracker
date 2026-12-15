@@ -57,13 +57,24 @@ export async function replayPause({ evaluate, draw, click, mode, waitFor, field,
     assert.equal(await evaluate(field('mesos')), '0');
     assert.equal(await evaluate(field('exp')), '0');
   }
+  if (delayed) {
+    // One bad balance must not replace the new baseline, even if the same
+    // OCR frame emits multiple partial results before the retry.
+    await draw({ ...mode, walletX: 650, expGain: true, amount: '165,529' });
+    await new Promise(resolve => setTimeout(resolve, 300));
+    await click('screen-read');
+    await wait(selector('capture-mesos-state') + '.textContent.includes("Verificando")', 'low balance held for review');
+    assert.equal(await evaluate(selector('screen-pickups') + '.textContent'), '0 · 0 mesos/h');
+    if (overlay) assert.equal(await evaluate(field('mesos')), '0');
+  }
   await draw({ ...mode, walletX: 650, expGain: true, amount: '175,533' });
-  await new Promise(resolve => setTimeout(resolve, 300));
-  await click('screen-read');
+  if (!delayed) {
+    await new Promise(resolve => setTimeout(resolve, 300));
+    await click('screen-read');
+  }
   await wait(selector('screen-pickups') + '.textContent.startsWith("4 ·")', 'only active gain');
   if (overlay) assert.equal(await evaluate(icon), 'Pausar');
   await action('stop');
-  if (overlay) await wait('!window.documentPictureInPicture.window', 'overlay closed on stop');
   const form = selector('finish-form');
   // Every layout ends with identical numbers. The previous form remains
   // hidden until the asynchronous stop transition resets it for this run.
@@ -71,12 +82,20 @@ export async function replayPause({ evaluate, draw, click, mode, waitFor, field,
   await wait(form + '.elements.mesos.value === "175533" && ' + form + '.elements.exp.value === "85921"', 'finish form');
   assert.equal(await evaluate('document.querySelectorAll(".pause-delta[data-confirmed=true] input:disabled").length'), 2);
   assert.equal(await evaluate('document.querySelectorAll(".pause-delta strong")[1].textContent'), '-92.261');
-  await evaluate(form + '.requestSubmit()');
+  if (overlay) {
+    await wait(field('finish-prompt') + '?.includes("listos")', 'final review in overlay');
+    assert.equal(await evaluate(panel + '.getElementById("overlay-live").hidden'), true);
+    assert.match(await evaluate(field('finish-values')), /EXP 85.921 · Mesos 175.533/);
+    await action('save');
+    await wait('!window.documentPictureInPicture.window', 'overlay closed after save');
+  } else await evaluate(form + '.requestSubmit()');
   await wait('!' + current, 'saved pause result');
   const result = await evaluate(state + '.history[0]');
   assert.equal(result.id, sessionId);
   assert.equal(result.netMesos, 4);
-  assert.match(await evaluate(selector('pause-breakdown') + '.textContent'), /Inicio de pausa · captura · Fin de pausa · captura/);
+  const breakdown = await evaluate(selector('pause-breakdown') + '.textContent');
+  assert.match(breakdown, /Pausa total.*Tiempo pausado.*Variación de EXP.*Variación de mesos-92.261.*Pausa 1/);
+  assert.doesNotMatch(breakdown, /Inicio de pausa|Fin de pausa/);
   assert.equal(result.expGained, 0);
   assert.equal(result.pauseTotals.mesos, -92261);
   assert.equal(result.pauseTotals.exp, 3232);
@@ -160,7 +179,31 @@ export async function replayManualPause(evaluate, waitFor, overlay) {
   assert.equal(result.pauseTotals.ms, 360000);
   assert.equal(result.pauses[0].notes[0].mesos, 5000);
   assert.match(await evaluate("document.getElementById('pause-breakdown').textContent"), /Recompensa de quest/);
-  assert.match(await evaluate("document.getElementById('pause-breakdown').textContent"), /Inicio de pausa · manual · Fin de pausa · manual/);
+  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#pause-breakdown h3'), h => h.textContent)"),
+    ['Pausa total', 'Pausa 1', 'Pausa 2']);
+  if (overlay) {
+    await wait('!window.documentPictureInPicture.window', 'closed after tracker save');
+    await submit('start-form', { level: 49, exp: 12584, mesos: 86000 });
+    await wait(current + '?.status === "running"', 'second session');
+    await evaluate('document.getElementById("overlay-toggle").click()', true);
+    const button = id => panel + '?.getElementById("' + id + '")';
+    await wait(button('overlay-stop'), 'overlay open again');
+    const press = id => evaluate(button(id) + '.click()');
+    await press('overlay-stop');
+    await wait(current + '.status === "finishing"', 'review without capture');
+    assert.equal(await evaluate(button('overlay-save') + '.disabled'), true);
+    await press('overlay-back');
+    await wait(current + '.status === "paused"', 'return to pause');
+    await press('overlay-stop');
+    await wait(current + '.status === "finishing"', 'review again');
+    await press('overlay-discard');
+    await press('discard-no');
+    assert.equal(await evaluate(current + '.status'), 'finishing');
+    await press('overlay-discard');
+    await press('discard-yes');
+    await wait('!' + current + ' && !window.documentPictureInPicture.window', 'discard from overlay');
+    assert.equal(await evaluate(state + '.history.length'), 1);
+  }
   const csv = await evaluate(`(async () => {
     let exported;
     URL.createObjectURL = blob => { exported = blob; return 'blob:example'; };

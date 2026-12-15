@@ -518,7 +518,10 @@ async function runSyntheticReplay(evaluate) {
           await click('stop');
           const finish = 'document.getElementById("finish-form")';
           await waitFor(() => evaluate(`!${finish}.hidden && ${finish}.elements.mesos.value === ''`), 'final balance pending');
-          if (overlay) await waitFor(() => evaluate(`!${pip}`), 'overlay closed on finish');
+          if (overlay) {
+            await waitFor(() => evaluate(field('finish-prompt') + '?.includes("Abre el inventario")'), 'final inventory prompt');
+            assert.equal(await evaluate(pip + '.document.getElementById("overlay-save").disabled'), true);
+          }
           const balance = windowed ? '175,533' : '0';
           await draw({ ...mode, walletX: 977, amount: balance, expGain: true });
           await waitFor(() => evaluate(`${finish}.elements.mesos.value === '${balance.replace(',', '')}' && ${finish}.elements.exp.value === '85921'`),
