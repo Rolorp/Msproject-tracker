@@ -1,28 +1,76 @@
+import { formatDuration } from './live-metrics.js?v=0.11.0';
+
+const NUMBER = new Intl.NumberFormat('es');
 const PERCENT = new Intl.NumberFormat('es', { style: 'percent', maximumFractionDigits: 2 });
 
 function age(seconds) {
   return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min`;
 }
 
-function mount(doc) {
+function mount(doc, attachControls) {
   doc.documentElement.lang = 'es';
   doc.title = 'MSproject · Sesión';
   const style = doc.createElement('link');
   style.rel = 'stylesheet';
-  style.href = new URL('./session-overlay.css?v=0.10.2', import.meta.url).href;
+  style.href = new URL('./session-overlay.css?v=0.11.0', import.meta.url).href;
   doc.head.append(style);
   doc.body.replaceChildren(doc.importNode(document.getElementById('overlay-template').content, true));
+  attachControls(doc);
   const field = id => doc.getElementById(id);
   const set = (id, value) => {
     const node = field(id);
     if (node.textContent !== value) node.textContent = value;
   };
+  const form = document.getElementById('finish-form');
+  const confirm = field('confirm-discard');
+  const save = field('overlay-save');
+  const back = field('overlay-back');
+  const discard = field('overlay-discard');
+  const busy = () => form.hidden || form.getAttribute('aria-busy') === 'true';
+  save.onclick = () => {
+    if (!busy() && confirm.hidden) form.requestSubmit();
+  };
+  back.onclick = () => {
+    if (!busy() && confirm.hidden) document.getElementById('continue').click();
+  };
+  function askDiscard(ask) {
+    confirm.hidden = !ask;
+    renderFinish();
+    (ask ? field('discard-no') : discard).focus();
+  }
+  discard.onclick = () => askDiscard(true);
+  field('discard-no').onclick = () => askDiscard(false);
+  field('discard-yes').onclick = () => {
+    if (!busy() && !confirm.hidden) document.getElementById('cancel-session').click();
+  };
+
+  function renderFinish() {
+    const { level, exp, mesos } = form.elements;
+    const value = input => input.value === '' ? '—' : NUMBER.format(input.valueAsNumber);
+    const ready = form.matches(':valid');
+    const error = document.getElementById('message');
+    const prompt = busy() ? 'Guardando…'
+      : !error.hidden ? error.textContent
+      : mesos.value === '' ? 'Abre el inventario para confirmar los mesos finales o escríbelos en el tracker.'
+      : exp.value === '' ? 'Falta la EXP final. Deja visible la barra o completa el dato en el tracker.'
+      : !ready ? 'Revisa los datos pendientes en el tracker.' : '✓ Datos finales listos para guardar';
+    set('finish-prompt', prompt);
+    field('finish-prompt').dataset.ready = String(ready && error.hidden && !busy());
+    set('finish-values', 'Nv. ' + value(level) + ' · EXP ' + value(exp) + ' · Mesos ' + value(mesos));
+    back.disabled = discard.disabled = busy() || !confirm.hidden;
+    save.disabled = !ready || back.disabled;
+  }
+
   return metrics => {
+    field('overlay-live').hidden = !!metrics.finishing;
+    field('overlay-finish').hidden = field('finish-review').hidden = !metrics.finishing;
+    if (!metrics.finishing) confirm.hidden = true;
     const { expAge, mesosAge, verified, progress, warmupSeconds } = metrics;
     set('state', metrics.status);
     field('state').dataset.live = String(metrics.status === 'En vivo');
     field('state').title = metrics.detail;
     set('clock', metrics.time);
+    if (metrics.finishing) return renderFinish();
     set('exp', metrics.expRate ?? '—');
     set('exp-age', expAge == null ? 'EXP inicial' : expAge ? `Hace ${age(expAge)}` : 'Ahora');
     set('mesos', metrics.mesosRate ?? '—');
@@ -39,7 +87,7 @@ function mount(doc) {
   };
 }
 
-export function setupSessionOverlay() {
+export function setupSessionOverlay(attachControls) {
   const controls = document.getElementById('overlay-controls');
   const button = document.getElementById('overlay-toggle');
   const hint = document.getElementById('overlay-hint');
@@ -69,12 +117,12 @@ export function setupSessionOverlay() {
     let child;
     try {
       // Both APIs require a user gesture. Never open a popup automatically on denial.
-      child = compact ? window.open('', '_blank', 'popup,width=360,height=180')
-        : await pip.requestWindow({ width: 360, height: 180 });
+      child = compact ? window.open('', '_blank', 'popup,width=380,height=218')
+        : await pip.requestWindow({ width: 380, height: 218 });
       if (!child || child.closed) throw new Error('Window unavailable');
       if (latest?.sessionId !== sessionId) return child.close();
       if (compact) child.opener = null;
-      const render = mount(child.document);
+      const render = mount(child.document, attachControls);
       render(latest);
       view = { child, render };
       child.addEventListener('pagehide', () => {
@@ -97,7 +145,10 @@ export function setupSessionOverlay() {
 
   showButton();
   window.addEventListener('pagehide', close);
-  return metrics => {
+  return (metrics, session) => {
+    if (session?.status === 'finishing') {
+      metrics = { sessionId: session.id, finishing: true, time: formatDuration(session.activeMs), status: 'Al terminar', detail: 'Cronómetro detenido' };
+    }
     controls.hidden = !metrics;
     if (metrics?.sessionId !== latest?.sessionId) close();
     latest = metrics;

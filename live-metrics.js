@@ -1,6 +1,7 @@
-import { activeMilliseconds } from './session.js?v=0.10.2';
-import { estimateNextLevel } from './experience.js?v=0.10.2';
-import { CLASSIC_WORLD_LEVEL_CAP } from './classic-world-exp.js?v=0.10.2';
+import { pauseTotals } from './pauses.js?v=0.11.0';
+import { activeMilliseconds } from './session.js?v=0.11.0';
+import { estimateNextLevel } from './experience.js?v=0.11.0';
+import { CLASSIC_WORLD_LEVEL_CAP } from './classic-world-exp.js?v=0.11.0';
 
 const WARMUP_MS = 60_000;
 export const STALE_AFTER = 15_000;
@@ -33,7 +34,8 @@ export function liveMetrics(session, { live = {}, earnings, pickedUp, connected 
   const level = exp?.level ?? session.initialLevel;
   const value = exp?.value ?? session.initialExp;
   // Project from exactly the rate displayed after rounding.
-  const rate = warmupSeconds || exp?.rate == null ? null : Number(exp.rate.toFixed(2));
+  const excluded = pauseTotals(session);
+  const rate = warmupSeconds || excluded.exp == null || exp?.rate == null ? null : Number(exp.rate.toFixed(2));
   const estimate = estimateNextLevel(level, value, rate);
   const atCap = level === CLASSIC_WORLD_LEVEL_CAP;
   const goal = atCap ? 'Nivel máximo' : estimate && formatGoal(estimate);
@@ -41,15 +43,18 @@ export function liveMetrics(session, { live = {}, earnings, pickedUp, connected 
   const projection = warmupSeconds ? 'Calculando EXP/h · Se necesita 1 minuto activo.'
     : !exp ? '' : [goal, remaining].filter(Boolean).join(' - ');
 
-  const gained = earnings?.value ?? 0;
+  const raw = earnings?.value ?? 0;
+  const gained = excluded.mesos == null ? null : raw - excluded.mesos;
   // Moving the inventory can invalidate the previous box while the new
   // balance is being read. Label the source of the amount, not the box.
-  const verified = !!earnings?.verified || (!!mesos && gained === mesos.value - session.initialMesos
-    && (pickedUp?.lastPickupAt ?? 0) <= mesos.capturedAt);
+  const verified = gained != null && (!!earnings?.verified || (!!mesos && raw === mesos.value - session.initialMesos
+    && (pickedUp?.lastPickupAt ?? 0) <= mesos.capturedAt));
   const lastMesos = Math.max(mesos?.capturedAt ?? 0, verified ? 0 : pickedUp?.lastPickupAt ?? 0);
   const age = time => time ? Math.max(0, Math.floor((now - time) / 1000)) : null;
   const paused = session.status === 'paused';
-  const detail = paused ? 'En pausa' : !connected ? 'Captura detenida'
+  const unresolved = [excluded.exp == null && 'EXP', excluded.mesos == null && 'mesos'].filter(Boolean);
+  const detail = paused ? 'En pausa' : unresolved.length ? 'Pausa pendiente · ' + unresolved.join(' y ') : !connected ? 'Captura detenida'
+    : live.pendingWallet ? 'Confirmando saldo de mesos'
     : !pickedUp?.lastFrameAt || now - pickedUp.lastFrameAt > 2500 ? 'Esperando fotogramas'
     : pickedUp.lastUnreadableAt > (pickedUp.lastPickupAt ?? 0) && now - pickedUp.lastUnreadableAt < 5000
       ? 'Aviso visible con cifra ilegible' : '';
@@ -63,8 +68,8 @@ export function liveMetrics(session, { live = {}, earnings, pickedUp, connected 
     level, projection, goal, remaining,
     progress: estimate ? value / (value + estimate.remainingExp) : null,
     expRate: rate == null ? null : FORMAT.format(rate), expAge: age(exp?.capturedAt),
-    gained: FORMAT.format(gained), verified, mesosAge: age(lastMesos),
-    mesosRate: warmupSeconds || (!lastMesos && !pickedUp?.lastFrameAt) ? null
+    gained: gained == null ? 'Pendiente' : FORMAT.format(gained), verified, mesosAge: age(lastMesos),
+    mesosRate: gained == null || warmupSeconds || (!lastMesos && !pickedUp?.lastFrameAt) ? null
       : RATE_FORMAT.format(gained / (activeMs / 3_600_000))
   };
 }

@@ -1,10 +1,11 @@
-import { recognizeSessionFrame, isWalletVisible } from './ocr-image.js?v=0.10.2';
-import { createOcrWorker } from './ocr-worker.js?v=0.10.2';
-import { freshFinishReading, recordLiveProgress, sameCharacterName, matchesCapture } from './session.js?v=0.10.2';
-import { setupCaptureZones } from './screen-zones.js?v=0.10.2';
-import { liveMetrics, STALE_AFTER } from './live-metrics.js?v=0.10.2';
-import { pickupRegions } from './pickup-log.js?v=0.10.2';
-import { setupPickupCapture } from './pickup-capture.js?v=0.10.2';
+import { boundaryKey, boundaryPoint, complete, openPause } from './pauses.js?v=0.11.0';
+import { recognizeSessionFrame, isWalletVisible } from './ocr-image.js?v=0.11.0';
+import { createOcrWorker } from './ocr-worker.js?v=0.11.0';
+import { freshFinishReading, recordLiveProgress, recordScreenProgress, sameCharacterName, matchesCapture } from './session.js?v=0.11.0';
+import { setupCaptureZones } from './screen-zones.js?v=0.11.0';
+import { liveMetrics, STALE_AFTER } from './live-metrics.js?v=0.11.0';
+import { pickupRegions } from './pickup-log.js?v=0.11.0';
+import { setupPickupCapture } from './pickup-capture.js?v=0.11.0';
 
 const INTERVAL = 3500;
 const FINAL_BALANCE_INTERVAL = 2500;
@@ -22,7 +23,7 @@ function retainIdentity(previous, reading) {
     specialization: reading.specialization ?? (!reading.job || reading.job === previous.job ? previous.specialization : undefined) };
 }
 
-export function setupScreenCapture(getSession, applyValues, onMetrics) {
+export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundary) {
   const $ = id => document.getElementById(id);
   const panel = $('screen-capture');
   if (!navigator.mediaDevices?.getDisplayMedia) {
@@ -80,7 +81,8 @@ export function setupScreenCapture(getSession, applyValues, onMetrics) {
       ? `Barra inferior${diagnosis.expMarked ? ' · zona marcada' : ''} · EXP leída hace ${age(diagnosis.capturedAt)} s`
       : tracking && live.exp ? `Última EXP confirmada ${FORMAT.format(live.exp.value)} · hace ${age(live.exp.capturedAt)} s`
       : 'Número de EXP pendiente · comprueba la barra o pulsa Marcar zonas';
-    const mesosText = diagnosis?.inventory === 'read'
+    const confirming = tracking && !!live.pendingWallet;
+    const mesosText = confirming ? 'Verificando un saldo menor con otra lectura' : diagnosis?.inventory === 'read'
       ? `Saldo leído hace ${age(balanceAt)} s`
       : diagnosis?.inventory === 'pending' ? (connection?.reading && !diagnosis?.interrupted
         ? 'Buscando saldo…' : 'Saldo pendiente · lectura interrumpida')
@@ -103,7 +105,7 @@ export function setupScreenCapture(getSession, applyValues, onMetrics) {
     for (const [id, text, ready] of [
       ['capture-window-state', windowText, connection?.frameState === 'received'],
       ['capture-exp-state', connection ? expText : 'Pendiente de captura', !!detectedExp && recent(diagnosis.capturedAt)],
-      ['capture-mesos-state', (connection ? mesosText : 'Pendiente de captura') + (tracking && diagnosis?.inventory !== 'read' ? previous(live.mesos) : ''), diagnosis?.inventory === 'read' && recent(balanceAt)],
+      ['capture-mesos-state', (connection ? mesosText : 'Pendiente de captura') + (tracking && diagnosis?.inventory !== 'read' ? previous(live.mesos) : ''), !confirming && diagnosis?.inventory === 'read' && recent(balanceAt)],
       ['capture-character-state', characterText, !!identity && !missing],
       ['capture-map-state', location?.map
         ? (location.mapConfirmed ? location.map : `Por confirmar · ${location.map}`)
@@ -180,7 +182,7 @@ export function setupScreenCapture(getSession, applyValues, onMetrics) {
       $('screen-mesos-time').textContent = mesos ? stamp(mesos) : 'Saldo inicial';
       const rateText = mesosRate === null ? '' : ` · ${mesosRate} mesos/h`;
       $('screen-pickups').textContent = metrics.gained + rateText;
-      const source = metrics.verified ? 'Confirmado por inventario' : 'Estimado por avisos';
+      const source = metrics.gained === 'Pendiente' ? 'Revisa la pausa al finalizar' : metrics.verified ? 'Confirmado por inventario' : 'Estimado por avisos';
       $('screen-pickups-status').textContent = [source, metrics.detail, warmupSeconds && 'La tasa aparece al minuto activo'].filter(Boolean).join(' · ');
     }
     onMetrics(metrics);
@@ -226,6 +228,30 @@ export function setupScreenCapture(getSession, applyValues, onMetrics) {
     refresh();
   }
 
+  function wantsBoundary(session) {
+    const item = openPause(session);
+    return session?.status === 'paused' && item && !item.late && !complete(boundaryPoint(item));
+  }
+
+  // Rebuild progress after reload or resume from the accepted boundary.
+  // Never feed the in-progress return reading into active rates.
+  function restoreBoundary(session) {
+    const item = session.pauses?.at(-1);
+    if (!item || session.status === 'finishing') return;
+    const point = openPause(session) ? item.before : item.after;
+    const at = item.endedAt ?? item.startedAt;
+    const values = { mesos: point.mesos };
+    if (point.level != null && point.exp != null) {
+      values.exp = point.exp;
+      values.level = point.level;
+    }
+    const progress = recordLiveProgress({ ...live, level: values.level ?? live.level }, values, session, at);
+    if (values.exp != null) progress.exp.capturedAt = point.evidence.exp.at;
+    if (values.mesos != null) progress.mesos.capturedAt = point.evidence.mesos.at;
+    delete progress.pendingWallet;
+    live = progress;
+  }
+
   function scheduleWalletRead(current) {
     // Let the displayed video catch up with the incoming track before OCR.
     clearTimeout(current.timer);
@@ -238,6 +264,8 @@ export function setupScreenCapture(getSession, applyValues, onMetrics) {
     if (getSession()?.status === 'running') {
       const elapsed = Date.now() - (current.attemptedAt ?? Date.now());
       current.timer = setTimeout(() => takeReading(current), Math.max(400, INTERVAL - elapsed));
+    } else if (wantsBoundary(getSession())) {
+      current.timer = setTimeout(() => takeReading(current), FRAME_RETRY_DELAY);
     } else if (!finalConflict && getSession()?.status === 'finishing' && finalExp.value === '' && current.expRetries < 2) {
       // A balance-only retry cannot recover a missed final EXP reading.
       current.timer = setTimeout(() => {
@@ -259,14 +287,27 @@ export function setupScreenCapture(getSession, applyValues, onMetrics) {
     clearTimeout(current.timer);
     const session = getSession();
     const phase = session?.status;
-    const readDetails = !balanceOnly && (forReview || force || !current.detailsRead);
+    const key = boundaryKey(session);
+    if (phase === 'paused' && !wantsBoundary(session)) return;
+    if (key) {
+      if (current.boundaryKey !== key) {
+        current.boundaryKey = key;
+        current.boundaryProgress = live;
+        current.boundaryAttempts = 0;
+      }
+      const point = boundaryPoint(openPause(session));
+      balanceOnly = point.exp != null && point.level != null;
+      current.boundaryAttempts++;
+    }
+    const readDetails = !balanceOnly && (key ? current.boundaryAttempts === 1 : forReview || force || !current.detailsRead);
     const previousDetails = current.details;
     const currentPhase = () => {
       const active = getSession();
       return connection === current && active?.id === session?.id && active?.status === phase &&
-        active?.endedAt === session?.endedAt && active?.resumedAt === session?.resumedAt;
+        active?.endedAt === session?.endedAt && active?.resumedAt === session?.resumedAt &&
+        boundaryKey(active) === key && (!key || wantsBoundary(active));
     };
-    if (forReview ? ['running', 'paused'].includes(phase) : phase !== 'running') return;
+    if (!key && (forReview ? phase === 'running' : phase !== 'running')) return;
     current.attemptedAt = Date.now();
     const { video, track } = current;
     if (track.muted || track.readyState !== 'live' || video.readyState < 2 || !video.videoWidth ||
@@ -280,7 +321,8 @@ export function setupScreenCapture(getSession, applyValues, onMetrics) {
 
     current.reading = true;
     current.lastVideoTime = video.currentTime;
-    if (balanceOnly) notice = 'Buscando el saldo final con el cronómetro detenido…';
+    if (key) notice = 'Validando los datos de la pausa…';
+    else if (balanceOnly) notice = 'Buscando el saldo final con el cronómetro detenido…';
     else if (previousReading) notice = 'Reintentando los campos pendientes…';
     else if (forReview) notice = phase === 'finishing' ? 'Leyendo valores finales con el cronómetro detenido…' : 'Leyendo los valores de la ventana…';
     else if (readDetails) notice = 'Leyendo el personaje y el mapa…';
@@ -344,12 +386,12 @@ export function setupScreenCapture(getSession, applyValues, onMetrics) {
         current.worker = worker;
       }
       const searchInventory = previousReading ? previousReading.mesos === undefined
-        : forReview || force || (hint?.visible && !walletVisible) || capturedAt - (current.lastInventorySearch ?? 0) >= INVENTORY_RETRY;
-      const readMap = !balanceOnly && (previousReading ? !previousReading.mapConfirmed
+        : !!key || forReview || force || (hint?.visible && !walletVisible) || capturedAt - (current.lastInventorySearch ?? 0) >= INVENTORY_RETRY;
+      const readMap = !key && !balanceOnly && (previousReading ? !previousReading.mapConfirmed
         : forReview || force || capturedAt - (current.lastMapSearch ?? 0) >= MAP_INTERVAL);
       if (searchInventory) current.lastInventorySearch = capturedAt;
       if (readMap) current.lastMapSearch = capturedAt;
-      if (balanceOnly) current.finalBalanceAttempts = (current.finalBalanceAttempts ?? 0) + 1;
+      if (!key && balanceOnly) current.finalBalanceAttempts = (current.finalBalanceAttempts ?? 0) + 1;
       const worker = current.worker;
       let partialReading;
       let expired = false;
@@ -376,7 +418,7 @@ export function setupScreenCapture(getSession, applyValues, onMetrics) {
               partialReading = reading;
               if (!updated) return;
               armDeadline();
-              if (balanceOnly) return;
+              if (key || balanceOnly) return;
               diagnosis = { ...reading, capturedAt };
               const display = readDetails ? retainIdentity(previousDetails, reading) : reading;
               if (readDetails && (display.name || display.job)) current.details = display;
@@ -389,15 +431,16 @@ export function setupScreenCapture(getSession, applyValues, onMetrics) {
               } else if (!readDetails || reading.name && matchesCapture(session, reading)) {
                 // All partial results belong to one frame. A second field
                 // arriving must not count as another confirmation of a level.
-                live = recordLiveProgress(liveBeforeFrame, reading, session, capturedAt);
-                if (live.mesos?.capturedAt === capturedAt) {
+                live = recordScreenProgress(liveBeforeFrame, reading, session, capturedAt, current.lastVideoTime);
+                if (live.mesos !== liveBeforeFrame.mesos && live.mesos?.capturedAt === capturedAt) {
                   earnings?.wallet(live.mesos.value, capturedAt);
                   pickups.watchWallet(session.id, reading.balanceBox, scale);
                 }
               }
               refresh();
-            }, { balanceOnly, scanInventoryLabels: balanceOnly ? current.finalBalanceAttempts % 3 === 0 : forReview || force, readMap,
-              lastProgress: phase === 'running' && !liveBeforeFrame.pendingLevel
+            }, { balanceOnly, recoverHud: !!session?.pauses?.length,
+              scanInventoryLabels: key ? current.boundaryAttempts % 4 === 0 : balanceOnly ? current.finalBalanceAttempts % 3 === 0 : forReview || force, readMap,
+              lastProgress: (phase === 'running' || key) && !liveBeforeFrame.pendingLevel
                 ? liveBeforeFrame.exp ?? { value: session.initialExp, level: session.initialLevel } : undefined,
               previousBalanceBox: walletVisible ? hint.box : undefined }),
           deadline
@@ -415,6 +458,25 @@ export function setupScreenCapture(getSession, applyValues, onMetrics) {
       if (!currentPhase() || !values) return;
       if (values.balanceBox) current.balanceHint = { box: values.balanceBox, resolution: canvas.captureResolution, visible: true };
       else if (hint && !expired) hint.visible = false;
+      if (key) {
+        if (!matchesCapture(session, values)) {
+          notice = 'Revisa el personaje compartido antes de continuar.';
+          return;
+        }
+        // Confirm a new level on distinct frames, never on partial callbacks
+        // from the same frame. The interval stays paused during this read.
+        const progress = recordLiveProgress(current.boundaryProgress, values, session, capturedAt);
+        current.boundaryProgress = progress;
+        const result = { mesos: values.mesos };
+        if (progress.exp?.capturedAt === capturedAt) {
+          result.exp = progress.exp.value;
+          result.level = progress.exp.level;
+        }
+        diagnosis = { ...values, capturedAt };
+        if (values.mesos != null) pickups.watchWallet(session.id, values.balanceBox, scale);
+        if (result.exp != null || result.mesos != null) await onBoundary(key, result, capturedAt);
+        return;
+      }
       if (balanceOnly) {
         diagnosis = { capturedAt, ...diagnosis, inventory: values.inventory, balanceCapturedAt: capturedAt,
           balanceSource: values.balanceSource, balanceAttempts: values.balanceAttempts, balanceMs: values.balanceMs };
@@ -455,14 +517,15 @@ export function setupScreenCapture(getSession, applyValues, onMetrics) {
         }
         if (values.name) current.characterName = values.name;
         const previousExp = liveBeforeFrame.exp;
-        live = recordLiveProgress(liveBeforeFrame, values, session, capturedAt);
-        if (live.mesos?.capturedAt === capturedAt) {
+        live = recordScreenProgress(liveBeforeFrame, values, session, capturedAt, current.lastVideoTime);
+        if (live.mesos !== liveBeforeFrame.mesos && live.mesos?.capturedAt === capturedAt) {
           earnings?.wallet(live.mesos.value, capturedAt);
           pickups.watchWallet(session.id, values.balanceBox, scale);
         } else if (!expired && values.inventory === 'missing') earnings?.closed(capturedAt);
         latestReading = {
           capturedAt,
           values: { ...retainIdentity(current.details, values), name: current.characterName,
+            mesos: live.pendingWallet ? undefined : values.mesos,
             exp: live.exp !== previousExp ? values.exp : undefined }
         };
         notice = timedOut ? 'Se agotó el tiempo de lectura. Se conservaron los valores detectados.'
@@ -475,7 +538,10 @@ export function setupScreenCapture(getSession, applyValues, onMetrics) {
       const mapMissing = readMap && !values.mapConfirmed && values.mapVisible;
       const identityMissing = readDetails && !current.detailsRead &&
         (values.exp !== undefined || values.name || values.job);
-      if (phase !== 'finishing' && !previousReading && (balanceMissing || mapMissing || identityMissing)) retry = values;
+      if (phase !== 'finishing' && !previousReading) {
+        if (phase === 'running' && live.pendingWallet?.at === capturedAt) retry = { ...values, mesos: undefined };
+        else if (balanceMissing || mapMissing || identityMissing) retry = values;
+      }
     } catch {
       if (connection === current && current.worker) {
         current.worker.terminate();
@@ -497,7 +563,10 @@ export function setupScreenCapture(getSession, applyValues, onMetrics) {
       if (connection === current) {
         const refreshWallet = current.walletReadQueued && currentPhase();
         current.walletReadQueued = false;
-        if (current.reviewQueued) {
+        if (key && getSession()?.status === 'running') {
+          current.reviewQueued = false;
+          takeReading(current);
+        } else if (current.reviewQueued) {
           current.reviewQueued = false;
           takeReading(current, true);
         } else if (refreshWallet) {
@@ -554,6 +623,7 @@ export function setupScreenCapture(getSession, applyValues, onMetrics) {
       const phase = getSession()?.status;
       if (phase === 'paused') {
         notice = 'La sesión está en pausa.';
+        takeReading(current);
         refresh();
       } else takeReading(current, phase !== 'running');
     } catch (error) {
@@ -605,11 +675,16 @@ export function setupScreenCapture(getSession, applyValues, onMetrics) {
           return;
         }
       }
-      if (session?.status !== previous?.status) {
+      const boundaryChanged = boundaryKey(previous) !== boundaryKey(session);
+      if (session && (!previous || session.status !== previous.status || session.status === 'paused')) {
+        restoreBoundary(session);
+      }
+      if (session?.status !== previous?.status || boundaryChanged) {
         finalConflict = '';
         if (connection) clearTimeout(connection.timer);
         review = null;
         if (session?.status === 'running') {
+          latestReading = null;
           if (connection) {
             notice = 'Esperando una lectura de la barra de EXP.';
             takeReading(connection);
@@ -619,7 +694,12 @@ export function setupScreenCapture(getSession, applyValues, onMetrics) {
             connection.finalBalanceAttempts = 0;
             connection.expRetries = 0;
           }
-          const recent = freshFinishReading(latestReading, session.endedAt);
+          // A newer wallet can already be visible while the rest of that
+          // frame is still being read. Do not reuse the preceding balance.
+          const newest = Math.max(live.exp?.capturedAt ?? 0, live.mesos?.capturedAt ?? 0,
+            pickups.snapshot(session.id)?.lastPickupAt ?? 0);
+          const recent = latestReading?.capturedAt >= newest && !live.pendingLevel && !live.pendingWallet &&
+            freshFinishReading(latestReading, session.endedAt);
           if (recent) {
             applyReview(recent.values, recent.capturedAt, true);
             schedule(connection);
@@ -629,11 +709,13 @@ export function setupScreenCapture(getSession, applyValues, onMetrics) {
             takeReading(connection, true);
           } else notice = 'Completa los valores finales o comparte la ventana con el inventario abierto.';
         } else if (connection && session?.status === 'paused') {
-          if (previous?.status === 'finishing') latestReading = null;
+          latestReading = null;
           connection.reviewQueued = false;
           notice = 'La sesión está en pausa.';
+          takeReading(connection);
         }
       }
+      if (session?.status === 'paused' && !wantsBoundary(session)) notice = 'La sesión está en pausa.';
       refresh();
     }
   };

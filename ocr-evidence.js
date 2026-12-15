@@ -1,5 +1,5 @@
-import { parseOcrClass, validClass } from './jobs.js?v=0.10.2';
-import { experienceToNext, fitsLevelPercentage } from './experience.js?v=0.10.2';
+import { parseOcrClass, validClass } from './jobs.js?v=0.11.0';
+import { experienceToNext, fitsLevelPercentage } from './experience.js?v=0.11.0';
 
 export function hasHudExperienceReference(level) {
   return experienceToNext(level) !== undefined;
@@ -13,6 +13,31 @@ export function hudExperienceFits(level, exp, percent, fillPercent) {
   if (percent === undefined) return true;
   // OCR may lose the decimal places of the HUD's percentage.
   return fitsLevelPercentage(level, exp, percent);
+}
+
+// On small shared windows the percent sign can look like a third decimal.
+// Require repeated evidence for both numbers in the same HUD crop and a
+// unique pairing supported by the level table. Never reconstruct EXP from %.
+export function corroboratedHudAmount(samples, level, fillPercent) {
+  const required = experienceToNext(level);
+  if (!required) return;
+  const pairs = [];
+  for (const text of samples) {
+    const match = text.trim().match(/^\[?\s*EXP[.:]?\s*(\d{1,3}(?:[.,]\d{3})+|\d+)\s*[\[(]\s*(\d{1,2})[.,](\d{2})\d\s*[\])]?$/i);
+    if (match) pairs.push({ exp: Number(match[1].replace(/[.,]/g, '')), hundredths: Number(match[2] + match[3]) });
+  }
+  const candidates = new Map();
+  for (const { exp, hundredths } of pairs) {
+    if (!hudExperienceFits(level, exp, undefined, fillPercent)) continue;
+    const exact = exp * 10000 / required;
+    if (Math.floor(exact) !== hundredths && Math.round(exact) !== hundredths) continue;
+    if (pairs.filter(pair => pair.exp === exp).length < 2 ||
+        pairs.filter(pair => pair.hundredths === hundredths).length < 2) continue;
+    candidates.set(exp, hundredths / 100);
+  }
+  if (candidates.size !== 1) return;
+  const [[exp, expPercent]] = candidates;
+  return { exp, expPercent };
 }
 
 export function mergeReadings(primary, fallback) {
