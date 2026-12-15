@@ -253,3 +253,39 @@ test('a repeated real loss including zero is accepted only across distinct recen
   assert.deepEqual(read(low, 1200, 2).mesos, { value: 0, capturedAt: 1200 });
   assert.equal(read(low, 1200, 2, 100001).mesos.value, 100001);
 });
+
+test('a single low opening wallet cannot turn the full balance into break income', () => {
+  const opening = pauseSession(start(), 10 * minute);
+  const known = recordLiveProgress({}, before, opening, 9 * minute);
+  const low = recordScreenProgress(known, { ...before, mesos: 0 }, opening, 600010, 1);
+  assert.equal(low.mesos, known.mesos);
+  assert.equal(low.exp.capturedAt, 600010);
+  const good = recordScreenProgress(low, before, opening, 601010, 2);
+  assert.equal(good.pendingWallet, undefined);
+  const captured = setBoundary(opening, { ...before, mesos: good.mesos.value }, 601010, 'screen');
+  const returning = requestResume(captured, 12 * minute);
+  const high = recordScreenProgress(good, { mesos: 210000 }, returning, 720010, 3);
+  assert.equal(high.mesos, good.mesos);
+  assert.equal(recordScreenProgress(high, { mesos: 210000 }, returning, 720110, 3).mesos, good.mesos);
+  const restored = recordScreenProgress(high, before, returning, 721010, 4);
+  const running = resumeSession(returning, 722000, { ...before, mesos: restored.mesos.value });
+  const result = finishSession(stopSession(running, 15 * minute), { ...before, mesos: before.mesos + 4 });
+  assert.equal(result.pauseTotals.mesos, 0);
+  assert.equal(result.netMesos, 10004);
+});
+
+test('confirmed break changes in either direction and a zero wallet remain valid', () => {
+  const returning = requestResume(pause(), 12 * minute);
+  const known = recordLiveProgress({}, before, returning, 10 * minute);
+  for (const mesos of [0, 80000, 115000]) {
+    const first = recordScreenProgress(known, { mesos }, returning, 720010, 3);
+    assert.equal(first.mesos, known.mesos);
+    const second = recordScreenProgress(first, { mesos }, returning, 720610, 4);
+    assert.equal(second.mesos.value, mesos);
+    assert.equal(second.pendingWallet, undefined);
+    const running = resumeSession(returning, 721000, { ...before, mesos: second.mesos.value });
+    const result = finishSession(stopSession(running, 15 * minute), { ...before, mesos: mesos + 4 });
+    assert.equal(result.pauseTotals.mesos, mesos - before.mesos);
+    assert.equal(result.netMesos, 10004);
+  }
+});

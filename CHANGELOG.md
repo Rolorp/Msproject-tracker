@@ -6,6 +6,10 @@ Entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Use Add
 
 ## Unreleased
 
+### Fixed
+
+- Check changed inventory balances on a second frame when pausing or resuming. A single incorrect balance can no longer become the basis of an unchanged resume or a false pause adjustment. [Issue #34](https://github.com/Rolorp/Msproject-tracker/issues/34)
+
 ## [0.11.1](https://github.com/Rolorp/Msproject-tracker/tree/v0.11.1) - 2026-12-15
 
 ### Fixed

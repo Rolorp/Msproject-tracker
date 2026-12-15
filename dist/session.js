@@ -127,10 +127,14 @@ export function recordLiveProgress(previous, values, session, capturedAt) {
 export function recordScreenProgress(previous, values, session, capturedAt, videoTime) {
   const { pendingWallet, ...confirmed } = previous;
   const value = values.mesos;
-  const lower = Number.isSafeInteger(value) && value >= 0 && value < (previous.mesos?.value ?? session.initialMesos);
+  // Either end of a break becomes a fixed checkpoint. A single high
+  // reading there can distort every subsequent rate just like a low one.
+  const baseline = previous.mesos?.value ?? session.initialMesos;
+  const needsConfirmation = Number.isSafeInteger(value) && value >= 0 &&
+    (value < baseline || (session.status === 'paused' && value !== baseline));
   const recent = pendingWallet && pendingWallet.resumedAt === session.resumedAt &&
     capturedAt - pendingWallet.at <= 10000;
-  if (lower && !(recent && pendingWallet.value === value &&
+  if (needsConfirmation && !(recent && pendingWallet.value === value &&
       capturedAt > pendingWallet.at && videoTime !== pendingWallet.videoTime)) {
     const next = recordLiveProgress(confirmed, { ...values, mesos: undefined }, session, capturedAt);
     next.pendingWallet = { value, at: capturedAt, resumedAt: session.resumedAt, videoTime };

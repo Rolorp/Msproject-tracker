@@ -101,8 +101,10 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
       ? `Barra inferior${diagnosis.expMarked ? ' · zona marcada' : ''} · EXP leída hace ${age(diagnosis.capturedAt)} s`
       : tracking && live.exp ? `Última EXP confirmada ${FORMAT.format(live.exp.value)} · hace ${age(live.exp.capturedAt)} s`
       : 'Número de EXP pendiente · comprueba la barra o pulsa Marcar zonas';
-    const confirming = tracking && !!live.pendingWallet;
-    const mesosText = confirming ? 'Verificando un saldo menor con otra lectura' : diagnosis?.inventory === 'read'
+    const checkingPause = diagnosis?.pendingBoundary && diagnosis.pendingBoundary === boundaryKey(getSession());
+    const confirming = tracking && (live.pendingWallet || checkingPause);
+    const mesosText = checkingPause ? 'Verificando el saldo de la pausa · mantén abierto el inventario'
+      : confirming ? 'Verificando un saldo menor con otra lectura' : diagnosis?.inventory === 'read'
       ? `Saldo leído hace ${age(balanceAt)} s`
       : diagnosis?.inventory === 'pending' ? (connection?.reading && !diagnosis?.interrupted
         ? 'Buscando saldo…' : 'Saldo pendiente · lectura interrumpida')
@@ -484,17 +486,23 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
           notice = 'Revisa el personaje compartido antes de continuar.';
           return;
         }
-        // Confirm a new level on distinct frames, never on partial callbacks
-        // from the same frame. The interval stays paused during this read.
-        const progress = recordLiveProgress(current.boundaryProgress, values, session, capturedAt);
+        // A new level or changed wallet needs distinct frames within this
+        // boundary. Never pin a candidate or copy it on unchanged resume.
+        const prior = current.boundaryProgress;
+        const progress = recordScreenProgress(prior, values, session, capturedAt, current.lastVideoTime);
         current.boundaryProgress = progress;
-        const result = { mesos: values.mesos };
+        const result = {};
+        if (progress.mesos !== prior.mesos) {
+          result.mesos = progress.mesos.value;
+          pickups.watchWallet(session.id, values.balanceBox, scale);
+        }
         if (progress.exp?.capturedAt === capturedAt) {
           result.exp = progress.exp.value;
           result.level = progress.exp.level;
         }
-        diagnosis = { ...values, capturedAt };
-        if (values.mesos != null) pickups.watchWallet(session.id, values.balanceBox, scale);
+        diagnosis = progress.pendingWallet
+          ? { ...values, capturedAt, inventory: 'pending', mesos: undefined, pendingBoundary: key }
+          : { ...values, capturedAt };
         if (result.exp != null || result.mesos != null) await onBoundary(key, result, capturedAt);
         return;
       }
