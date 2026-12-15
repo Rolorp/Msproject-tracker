@@ -202,7 +202,7 @@ function syntheticCapture(hud, inventory) {
     manualCadence = milliseconds === 0;
     if (milliseconds) heartbeat = startInterval(window.pushReplayFrame, milliseconds);
   };
-  window.renderReplay = ({ width, height, windowed, walletX, amount, longMap, clippedMap, hideLevel, expGain, notices }) => {
+  window.renderReplay = ({ width, height, windowed, walletX, amount, longMap, clippedMap, hideLevel, hideExp, expGain, notices }) => {
     window.MediaStreamTrackProcessor = windowed ? undefined : processor;
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
@@ -243,9 +243,11 @@ function syntheticCapture(hud, inventory) {
       context.fillStyle = '#24282c';
       context.fillRect(300, 688, 37, 32);
     }
-    if (expGain) {
+    if (hideExp || expGain) {
       context.fillStyle = '#24282c';
       context.fillRect(679, 687, 122, 15);
+    }
+    if (expGain) {
       context.font = 'bold 10px DejaVu Sans, sans-serif';
       context.textAlign = 'left';
       context.fillStyle = 'white';
@@ -415,9 +417,20 @@ async function runSyntheticReplay(evaluate) {
       const slow = cadence ? cadence === 'slow' : defaultSlow;
       const noticeInterval = slow ? 1150 : 240;
       await evaluate('document.getElementById("start-form").reset()');
-      await draw({ ...mode, walletX: windowed ? 977 : 532, amount: '267,790' });
+      const retryExp = width === 1280 && !windowed;
+      await draw({ ...mode, walletX: windowed ? 977 : 532, amount: '267,790', hideExp: retryExp });
       await click('screen-share');
       try {
+        if (retryExp) {
+          await waitFor(() => evaluate('document.getElementById("screen-status").textContent.startsWith("Reintentando")'),
+            'automatic retry when only EXP is missing');
+          const partial = await read();
+          assert.equal(partial.exp, '');
+          assert.equal(partial.mesos, '267790');
+          assert.ok(partial.mapConfirmed && partial.character && partial.specialization && partial.level);
+          // The second frame has EXP but the inventory is already closed.
+          await draw(mode);
+        }
         const values = await waitFor(async () => {
           const state = await read();
           return state.level && state.exp && state.mesos && state.character && state.specialization && state.mapConfirmed && state;
@@ -425,6 +438,10 @@ async function runSyntheticReplay(evaluate) {
         assert.deepEqual(values, { level: '46', exp: '82689', mesos: '267790', character: 'MaplePilot7',
           job: 'Magician', specialization: 'Wizard (Fire/Poison)',
           map: mode.clippedMap ? 'Shallow Passage · Forgotten Entrance III' : mode.longMap ? 'Victoria Road · The Field Up North of Ellinia' : 'Victoria Road · Kerning City', mapConfirmed: true }, label);
+        if (retryExp) {
+          await waitFor(() => evaluate('!document.getElementById("screen-read").disabled'), 'retry complete');
+          assert.match(await evaluate('document.getElementById("screen-review").textContent'), /267\.790 mesos/);
+        }
         if (width === 2560) {
           await waitFor(() => evaluate('!document.getElementById("screen-read").disabled'), `${label} ready to move inventory`);
           await draw({ ...mode, walletX: 183, amount: '174,370' });

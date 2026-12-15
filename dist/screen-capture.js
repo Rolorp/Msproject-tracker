@@ -22,6 +22,26 @@ function retainIdentity(previous, reading) {
     specialization: reading.specialization ?? (!reading.job || reading.job === previous.job ? previous.specialization : undefined) };
 }
 
+function retainRetry(previous, reading, forReview) {
+  if (!previous || previous.name && reading.name && !sameCharacterName(previous.name, reading.name)) return reading;
+  const retained = retainIdentity(previous, reading);
+  retained.mapVisible ||= previous.mapVisible;
+  if (!reading.map) {
+    retained.map = previous.map;
+    retained.mapConfirmed = previous.mapConfirmed;
+  }
+  // An initial retry can skip an already confirmed balance. Preserve its
+  // original age and never feed a previous balance into live accounting.
+  if (!forReview) return retained;
+  retained.level ??= previous.level;
+  if (reading.mesos === undefined && previous.mesos !== undefined) {
+    retained.mesos = previous.mesos;
+    retained.inventory = previous.inventory;
+    retained.balanceCapturedAt = previous.balanceCapturedAt;
+  }
+  return retained;
+}
+
 export function setupScreenCapture(getSession, applyValues, onMetrics) {
   const $ = id => document.getElementById(id);
   const panel = $('screen-capture');
@@ -377,6 +397,7 @@ export function setupScreenCapture(getSession, applyValues, onMetrics) {
               if (!updated) return;
               armDeadline();
               if (balanceOnly) return;
+              if (forReview) reading = retainRetry(previousReading, reading, forReview);
               diagnosis = { ...reading, capturedAt };
               const display = readDetails ? retainIdentity(previousDetails, reading) : reading;
               if (readDetails && (display.name || display.job)) current.details = display;
@@ -426,11 +447,7 @@ export function setupScreenCapture(getSession, applyValues, onMetrics) {
         }
         return;
       }
-      if (previousReading && (!values.name || !previousReading.name || sameCharacterName(values.name, previousReading.name))) {
-        values = { ...retainIdentity(previousReading, values),
-          map: values.map ?? previousReading.map, mapConfirmed: values.map ? values.mapConfirmed : previousReading.mapConfirmed,
-          mapVisible: values.mapVisible || previousReading.mapVisible };
-      }
+      values = retainRetry(previousReading, values, forReview);
       if ((readMap && !expired) || values.map) current.location = values;
       if (readDetails) {
         values = retainIdentity(previousDetails, values);
@@ -475,7 +492,10 @@ export function setupScreenCapture(getSession, applyValues, onMetrics) {
       const mapMissing = readMap && !values.mapConfirmed && values.mapVisible;
       const identityMissing = readDetails && !current.detailsRead &&
         (values.exp !== undefined || values.name || values.job);
-      if (phase !== 'finishing' && !previousReading && (balanceMissing || mapMissing || identityMissing)) retry = values;
+      const initialExpMissing = forReview && !session && values.exp === undefined;
+      if (phase !== 'finishing' && !previousReading && (initialExpMissing || balanceMissing || mapMissing || identityMissing)) {
+        retry = { ...values, balanceCapturedAt: capturedAt };
+      }
     } catch {
       if (connection === current && current.worker) {
         current.worker.terminate();

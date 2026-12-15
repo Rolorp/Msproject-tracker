@@ -6,6 +6,10 @@ Entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Use Add
 
 ## Unreleased
 
+### Fixed
+
+- Read EXP from the lower bar when the amount and percentage match the level table even if the bar gradient shortens the estimated fill. Retry a missing initial EXP once while keeping confirmed fields. [Issue #25](https://github.com/Rolorp/Msproject-tracker/issues/25)
+
 ## [0.10.2](https://github.com/Rolorp/Msproject-tracker/tree/v0.10.2) - 2026-12-14
 
 ### Fixed

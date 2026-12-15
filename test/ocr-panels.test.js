@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryFooterRegions, hudGaugeRegions, minimapHeaderRegions, minimapLocationBands } from '../dist/ocr-panels.js';
 
 import { panelImage } from './helpers/panel-image.js';
+import { selectHudExperience } from '../dist/ocr-evidence.js';
+import { parseHudExp } from '../dist/ocr-parser.js';
 import { pickupRegions } from '../dist/pickup-log.js';
 
 test('a dense second line does not cut the minimap strip at the street name', () => {
@@ -32,6 +34,29 @@ test('locates EXP and level in a centered HUD within a wide window', () => {
   assert.ok(regions.level.x0 <= 624 && regions.level.x1 > 667 && regions.level.y1 >= 1419);
 });
 
+test('measures aligned upper EXP rows despite a gradient, gaps and displaced runs', () => {
+  const width = 2560, height = 1440;
+  const data = new Uint8ClampedArray(width * height * 4);
+  const paint = (x, y, w, color) => {
+    for (let i = x; i < x + w; i++) data.set(color, (y * width + i) * 4);
+  };
+  for (let y = 1408; y < 1432; y++) {
+    paint(944, y, 168, [194, 32, 32, 255]);
+    paint(1146, y, 120, [20, 92, 206, 255]);
+    paint(1358, y, 165, [190, 210, 30, 255]);
+    if (y >= 1414) paint(1501, y, 22, [128, 190, 30, 255]);
+  }
+  const read = () => hudGaugeRegions({ data, width, height }).fillPercent;
+  paint(1415, 1410, 1, [90, 90, 90, 255]);
+  assert.ok(Math.abs(read() - 77) < 1);
+  const damaged = [parseHudExp('EXP 505,000 [77.'), parseHudExp('505,000')];
+  assert.equal(selectHudExperience(damaged, 49, read()).exp, 505000);
+  assert.equal(selectHudExperience(damaged, 49, 67).exp, undefined);
+  // A single lower segment and two isolated upper rows are insufficient.
+  for (let y = 1409; y <= 1411; y++) paint(1358, y, 21, [90, 90, 90, 255]);
+  assert.equal(read(), undefined);
+});
+
 test('prefers the center of three bars over buttons and EXP border divisions', () => {
   const width = 2560, height = 1440;
   const data = new Uint8ClampedArray(width * height * 4);
@@ -58,6 +83,7 @@ test('prefers the center of three bars over buttons and EXP border divisions', (
   bar(639, 1398, 19, 1422, [240, 136, 8]);
   const low = hudGaugeRegions({ data, width, height });
   assert.ok(low.hasLevelBadge);
+  assert.equal(low.fillPercent, undefined);
   assert.ok(low.exp.x0 < 1358 && low.exp.x1 > 1472);
   const stale = [{ x0: width - 300, x1: width, y0: 1060, y1: height }];
   const region = pickupRegions({ data, width, height }, undefined, stale).at(-1);
@@ -65,6 +91,7 @@ test('prefers the center of three bars over buttons and EXP border divisions', (
   bar(1146, 1408, 120, 1433, [194, 216, 220]);
   const flashing = hudGaugeRegions({ data, width, height });
   assert.ok(flashing.hasLevelBadge && flashing.exp.x0 < 1358);
+  assert.equal(flashing.fillPercent, undefined);
 });
 
 test('locates the minimap header at the bottom right at two scales', () => {
