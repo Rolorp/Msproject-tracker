@@ -1,4 +1,4 @@
-import { formatDuration } from './live-metrics.js?v=0.10.2';
+import { formatDuration } from './live-metrics.js?v=0.11.0';
 
 const NUMBER = new Intl.NumberFormat('es');
 const PERCENT = new Intl.NumberFormat('es', { style: 'percent', maximumFractionDigits: 2 });
@@ -12,7 +12,7 @@ function mount(doc, attachControls) {
   doc.title = 'MSproject · Sesión';
   const style = doc.createElement('link');
   style.rel = 'stylesheet';
-  style.href = new URL('./session-overlay.css?v=0.10.2', import.meta.url).href;
+  style.href = new URL('./session-overlay.css?v=0.11.0', import.meta.url).href;
   doc.head.append(style);
   doc.body.replaceChildren(doc.importNode(document.getElementById('overlay-template').content, true));
   attachControls(doc);
