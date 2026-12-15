@@ -399,6 +399,29 @@ export function levelBadges(hud, expBox, search) {
   return digits;
 }
 
+// A lower row can end early at a tick or where the gradient turns green.
+// Only use the width when several upper rows agree on the same left edge.
+function gaugeFill(tone, fill, top, y, gap, width) {
+  const runs = [];
+  const x = fill.x + Math.min(4, Math.floor(fill.width / 2));
+  const bottom = Math.min(y, top + Math.max(3, Math.round(gap * .025)));
+  for (let row = top + 1; row <= bottom; row++) {
+    if (tone(x, row) !== 3) continue;
+    let left = x, right = x;
+    while (left > 0 && tone(left - 1, row) === 3) left--;
+    while (right < width && tone(right, row) === 3) right++;
+    if (Math.abs(left - fill.x) < gap * .04 && right - left >= gap * .07 && right - left <= gap * 1.13) {
+      runs.push(right - left);
+    }
+  }
+  if (runs.length < 3) return;
+  runs.sort((a, b) => a - b);
+  const median = (runs[Math.floor((runs.length - 1) / 2)] + runs[Math.floor(runs.length / 2)]) / 2;
+  if (runs.filter(run => Math.abs(run - median) <= gap * .04).length >= 3) {
+    return Math.min(100, median * 100 / (gap * 1.06));
+  }
+}
+
 export function hudGaugeRegions({ data, width, height }, startRatio = .87) {
   const tone = (x, y) => {
     const offset = (y * width + x) * 4;
@@ -444,7 +467,7 @@ export function hudGaugeRegions({ data, width, height }, startRatio = .87) {
         run.width >= gap * .07 && run.width <= gap * 1.13 && firstRow(run, 3) >= top - gap * .035);
       const regions = {
         identity: hudIdentityBox(height, hp.x, gap, top),
-        fillPercent: fill && Math.min(100, fill.width * 100 / (gap * 1.06)),
+        fillPercent: fill && !flashing && y - top <= gap * .082 ? gaugeFill(tone, fill, top, y, gap, width) : undefined,
         exp: { x0: Math.max(0, mp.x + gap * .94), x1: Math.min(width, mp.x + gap * 2.08),
           y0: Math.max(0, top - gap * .145), y1: top - gap * .025 },
         level: hudLevelBox(height, hp.x, gap, top)

@@ -517,6 +517,63 @@ test('retries 1440p EXP when the amount conflicts with level and percentage', as
   }
 });
 
+test('a later precise pair outranks a consistently short gauge, including a marked retry', async t => {
+  const width = 1280, height = 720;
+  const source = { width, height, data: new Uint8ClampedArray(width * height * 4).fill(255) };
+  for (const [x, w, color] of [
+    [465, 103, [210, 10, 10]], [575, 103, [10, 84, 210]], [685, 78, [195, 201, 2]],
+    [301, 10, [240, 130, 27]], [314, 10, [240, 130, 27]]
+  ]) {
+    for (let y = x < 400 ? 700 : 706; y < (x < 400 ? 712 : 717); y++) {
+      for (let i = x; i < x + w; i++) source.data.set(color, (y * width + i) * 4);
+    }
+  }
+  const previous = globalThis.document;
+  globalThis.document = { createElement: () => new PixelCanvas() };
+  t.after(() => {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  });
+  const marked = { exp: { x0: 703, x1: 750, y0: 691, y1: 702 } };
+  async function read(lines, zones, split) {
+    let whitelist, pass = 0;
+    const worker = {
+      setParameters: async parameters => { whitelist = parameters.tessedit_char_whitelist; },
+      recognize: async () => {
+        let text = '';
+        if (whitelist === '0123456789') text = '49';
+        if (whitelist?.startsWith('EXP')) text = lines[pass++ % lines.length];
+        if (whitelist === '0123456789.,%()[] ' && split) {
+          split.attempts++;
+          text = split.percent;
+        }
+        return { data: { blocks: [], confidence: 90, text } };
+      }
+    };
+    return recognizeSessionFrame(worker, source, () => false, false, false, zones);
+  }
+  const pair = 'EXP 500,000 [76.31%]';
+  for (const zones of [{}, marked]) {
+    const result = await read(['EXP 440,000 [76.31%]', pair, 'EXP 440,000 [76.31%]'], zones);
+    assert.equal(result.level, 49);
+    assert.equal(result.exp, 500000);
+    assert.equal(result.expPercent, 76.31);
+  }
+  assert.equal((await read(['EXP 440,000 [76.31%]'])).exp, undefined);
+  assert.equal((await read([pair, 'EXP 500,001 [76.31%]'])).exp, undefined);
+  assert.equal((await read(['EXP [76.31%]'])).exp, undefined);
+
+  for (const x of [745, 790]) for (let y = 693; y < 702; y++) {
+    source.data.set([130, 190, 85, 255], (y * width + x) * 4);
+  }
+  const split = { percent: '76.31%', attempts: 0 };
+  const broken = 'EXP 500,000 [66.11%]';
+  const separate = await read([broken, broken, broken, broken, '500,000', '500,000'], {}, split);
+  assert.equal(split.attempts, 1);
+  assert.equal(separate.exp, 500000);
+  assert.equal(separate.expPercent, 76.31);
+});
+
 test('recovers all general fields when panels are detected but crops fail', async () => {
   const image = panelImage();
   image.naturalWidth = image.width;

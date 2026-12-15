@@ -227,3 +227,23 @@ node scripts/replay-capture.mjs 2560 --delivery=stepped --cadence=slow
 Continuous mode keeps the video heartbeat. Stepped mode explicitly requests each notice frame. Fast and slow request delays of 240 and 1,150 ms respectively. Scheduling can make the actual gaps longer. Without overrides, the shifted window uses slow stepped delivery and fullscreen uses fast continuous delivery. `--slow` selects slow stepped delivery for both.
 
 Expect two distinct +4 pickups, a stable total of 8 on held frames, then 1,159 after inventory reconciliation and 1,163 after the next notice. Verify the saved result and rerun the [two private recordings](#verification-procedure). A synthetic failure alone cannot measure live loss rates.
+
+## HUD EXP validation on a single frame
+
+[Issue #25](https://github.com/Rolorp/Msproject-tracker/issues/25) · [Evidence selection](../dist/ocr-evidence.js) · [Gauge geometry](../dist/ocr-panels.js) · [OCR passes](../dist/ocr-image.js)
+
+In the private 1440p reproduction, the second OCR pass read the correct amount and percentage. A lower row stopped at the green part of the gradient after 143 pixels. Upper rows continued to 164–165 pixels. The single-row estimate was 9.39 percentage points below the displayed percentage, enough to reject an otherwise valid reading. The same failure affected a manually selected amount.
+
+### Decision order
+
+1. Collect observations within one frame. Restrict screen EXP to the lower HUD. Parse the absolute integer and retain the number of printed decimal places in the percentage. Require a known level requirement before splitting joined text. Reject invalid grouping, unsafe integers and amounts above the known requirement.
+2. With a known level, compare the amount against the local table at the HUD's printed hundredths. A matching labeled pair takes priority over the gauge. A contradictory pair cannot support the amount. When several observed amounts fit the same rounded percentage, only a unique repeated amount can break the tie. Otherwise leave EXP pending. A percentage alone never creates an amount.
+3. For incomplete or coarse percentages, require repeated absolute digits. Check readable coarse percentages against the existing level tolerance. Reject a difference above eight points when a reliable fill measurement exists. The gauge uses a median from at least three consistent upper rows with aligned left edges. Sparse, empty and flashing gauges can have no estimate. An unavailable level or requirement skips table confirmation and keeps the existing session checks for a hidden badge and level changes.
+4. Use the same evidence for marked crops, the automatic line, digit crops and wider HUD scans. When the green brackets identify the split, one fallback pass can read the percentage separately within the existing crop budget. A later level read from the HUD triggers another evaluation of this frame.
+5. The initial review retries a missing EXP once, including when every other field was read. Retain the identity, level, map and previous wallet timestamp during this retry. Manual form edits remain protected. Active play and the final form retain their existing freshness checks. Longer-term continuity is tracked in [#27](https://github.com/Rolorp/Msproject-tracker/issues/27).
+
+### Regression checks
+
+- [Panel](../test/ocr-panels.test.js), [evidence](../test/ocr-evidence.test.js) and [frame](../test/ocr-fallback.test.js) tests separate gauge measurement from numeric validation. Keep a deliberately incorrect but consistent gauge in the frame test so improving the median alone cannot make it pass.
+- In the [capture matrix](testing.md#capture-changes), 720p fullscreen starts with the EXP text covered. Show it again after the first read and close the inventory. Check the original balance in the review and the new EXP in the form without a manual read.
+- For a local trial, compare the visible digits and percentage with the form at native size, then mark the absolute amount and repeat. Try a manual correction during the retry. Check the timestamp on a missed reading, pause and resume, and confirm the final form. Keep recordings and screenshots outside the repository.

@@ -4,15 +4,19 @@ import { corroboratedHudAmount } from '../dist/ocr-evidence.js';
 import { extractValues, parseHudExp, parseJoinedHudExp } from '../dist/ocr-parser.js';
 
 test('parses the HUD EXP line with or without a label or percentage', () => {
-  assert.deepEqual(parseHudExp('EXP. 82,689 [16.20%]'), { labeled: true, exp: 82689, expPercent: 16.2 });
-  assert.deepEqual(parseHudExp('82.689 16,20%'), { labeled: false, exp: 82689, expPercent: 16.2 });
+  assert.deepEqual(parseHudExp('EXP. 82,689 [16.20%]'), { labeled: true, exp: 82689, expPercent: 16.2, percentDigits: 2 });
+  assert.deepEqual(parseHudExp('82.689 16,20%'), { labeled: false, exp: 82689, expPercent: 16.2, percentDigits: 2 });
   assert.deepEqual(parseHudExp('EXP 82,689'), { labeled: true, exp: 82689, expPercent: undefined });
   assert.deepEqual(parseHudExp('EXP. 85.921 [16.8'), { labeled: true, exp: 85921, expPercent: undefined });
-  assert.deepEqual(parseHudExp('EXP [0.04%]'), { labeled: true, exp: undefined, expPercent: .04 });
+  assert.deepEqual(parseHudExp('EXP [0.04%]'), { labeled: true, exp: undefined, expPercent: .04, percentDigits: 2 });
   assert.deepEqual(parseHudExp('HP 4/5'), { labeled: false, exp: undefined, expPercent: undefined });
   assert.deepEqual(parseJoinedHudExp('EXP. 85.921116.83%'), { exp: 85921, expPercent: 16.83 });
   assert.equal(parseJoinedHudExp('EXP. 85921116.83%'), null);
   assert.equal(parseJoinedHudExp('EXP. 16.83%'), null);
+  assert.equal(parseHudExp('EXP 0 [0.00%]').percentDigits, 2);
+  assert.equal(parseHudExp('EXP 0 [0%]').percentDigits, 0);
+  assert.equal(parseHudExp('EXP 12,300 [1.0%]').percentDigits, 1);
+  assert.equal(parseHudExp('EXP 85,921116.83%', { allowJoined: true }).percentDigits, 2);
 });
 
 test('reads integers and thousands separators with multiple labels per line', () => {

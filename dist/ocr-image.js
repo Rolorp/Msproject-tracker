@@ -1,6 +1,6 @@
 import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryLabelRegions, inventoryFooterRegions, hudGaugeRegions, levelBadges, hudIdentityBox, hudLevelBox, minimapLocationBands, minimapHeaderRegions } from './ocr-panels.js?v=0.11.0';
-import { extractValues, layoutText, OCR_FIELDS, parseHudExp, parseJoinedHudExp } from './ocr-parser.js?v=0.11.0';
-import { corroboratedHudAmount, extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, hudExperienceFits, mergeReadings } from './ocr-evidence.js?v=0.11.0';
+import { extractValues, layoutText, OCR_FIELDS, parseHudExp } from './ocr-parser.js?v=0.11.0';
+import { corroboratedHudAmount, extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, selectHudExperience, mergeReadings } from './ocr-evidence.js?v=0.11.0';
 import { balanceDigits, minimapNumeral, resizePixels, panelPixels, trimBalanceBorders } from './ocr-pixels.js?v=0.11.0';
 import { parseClass, parseOcrClass } from './jobs.js?v=0.11.0';
 import { canKeepLevel } from './experience.js?v=0.11.0';
@@ -548,59 +548,59 @@ async function readBadgeLevel(worker, source, expBox, cancelled, search) {
   return undefined;
 }
 
+function hudResult({ samples, level, fillPercent }) {
+  return selectHudExperience(samples, level, fillPercent);
+}
+
 async function readHudCrop(worker, source, box, cancelled,
-  { isolated = false, requireLabel = false, requirePair = false, digitsOnly = false, reference = {} } = {}) {
-  if (box.x1 - box.x0 < 4 || box.y1 - box.y0 < 4) return {};
-  const readings = new Map();
-  const percentages = new Map();
-  const samples = [];
+  { isolated = false, requireLabel = false, requirePair = false, digitsOnly = false, marked, reference, percentBox } = {}) {
+  if (box.x1 - box.x0 < 4 || box.y1 - box.y0 < 4) return hudResult(reference);
+  const crop = [], damaged = [];
   let percentageOnly = false;
-  for (const [mode, options] of [
+  const passes = [
     ['7', { invert: true }],
     ['13', { invert: true, whiteText: true, binary: true, threshold: 170 }],
     ['7', { invert: true, whiteText: true }],
     ['7', { invert: true, whiteText: true, height: 54 }]
-  ]) {
+  ];
+  if (percentBox && !cancelled()) {
+    // Spend one retry on the percentage alone when the HUD brackets give
+    // us a safe split. Never treat a bare number from this crop as EXP.
+    passes.pop();
+    await worker.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789.,%()[] ' });
+    const { data } = await worker.recognize(panelImage(source, percentBox, { invert: true, whiteText: true }));
+    const percent = parseHudExp(data.text);
+    if (percent.exp === undefined && percent.percentDigits === 2) reference.samples.push(percent);
+  }
+  for (const [mode, options] of passes) {
     if (cancelled()) return {};
     await worker.setParameters({
       tessedit_pageseg_mode: mode,
       tessedit_char_whitelist: digitsOnly ? '0123456789., ' : 'EXP0123456789.,()%[] '
     });
     const { data } = await worker.recognize(panelImage(source, box, options));
-    if (reference.recoverHud && !digitsOnly) samples.push(data.text);
-    const normal = parseHudExp(data.text);
-    const joined = !digitsOnly && normal.exp === undefined && hasHudExperienceReference(reference.level)
-      ? parseJoinedHudExp(data.text) : null;
-    const { labeled, exp, expPercent } = { ...normal, ...joined };
-    if (expPercent !== undefined && (!requireLabel || labeled)) {
-      percentages.set(expPercent, (percentages.get(expPercent) ?? 0) + 1);
-    }
+    if (reference.recoverHud && !digitsOnly) damaged.push(data.text);
+    const sample = parseHudExp(data.text, { allowJoined: !digitsOnly && hasHudExperienceReference(reference.level) });
+    const { labeled, exp, expPercent } = sample;
+    if (requireLabel && !labeled || digitsOnly && (labeled || expPercent !== undefined)) continue;
     if (exp === undefined && (expPercent !== undefined || /[\[(]\s*\d|\d\s*%/.test(data.text))) percentageOnly = true;
-    if (exp === undefined || requireLabel && !labeled || digitsOnly && (labeled || expPercent !== undefined)) continue;
-    if (!hudExperienceFits(reference.level, exp, reference.expPercent ?? expPercent, reference.fillPercent)) continue;
-    if (labeled && expPercent !== undefined) return { exp, expPercent: reference.expPercent ?? expPercent };
     const separated = expPercent !== undefined || /\d\s*[\[(]/.test(data.text);
-    if (requirePair && !separated) continue;
-    const previous = readings.get(exp) ?? { count: 0, anchored: false, separated: false };
-    if (digitsOnly && reference.hasLevelBadge && previous.count && readings.size === 1) {
-      return { exp, expPercent: reference.expPercent };
+    if (requirePair && !separated || !(labeled || isolated || separated || digitsOnly)) continue;
+    crop.push({ ...sample, separated, marked });
+    // Stop only after corroboration. A first pass can miss a small digit
+    // without changing the displayed hundredths.
+    if (exp !== undefined && crop.length >= 2 && crop.every(s => s.exp === exp) && !percentageOnly) {
+      const result = selectHudExperience([...reference.samples, ...crop], reference.level, reference.fillPercent);
+      if (result.exp === exp) break;
     }
-    readings.set(exp, {
-      count: previous.count + 1,
-      anchored: previous.anchored || labeled || isolated || separated || digitsOnly,
-      separated: previous.separated || separated
-    });
   }
-  const [first, second] = [...percentages].sort((a, b) => b[1] - a[1]);
-  const expPercent = reference.expPercent ?? (first && (!second || first[1] > second[1]) ? first[0] : undefined);
-  const matches = [...readings].filter(([, reading]) => reading.count >= 2 && reading.anchored &&
-    (!percentageOnly || reading.separated))
-    .filter(([exp]) => hudExperienceFits(reference.level, exp, expPercent, reference.fillPercent));
-  if (matches.length !== 1 && samples.length && reference.expPercent === undefined) {
-    const recovered = corroboratedHudAmount(samples, reference.level, reference.fillPercent);
-    if (recovered) return recovered;
+  if (damaged.length && hudResult(reference).exp == null &&
+      selectHudExperience(crop, reference.level, reference.fillPercent).exp == null) {
+    const recovered = corroboratedHudAmount(damaged, reference.level, reference.fillPercent);
+    if (recovered) crop.push({ ...recovered, labeled: true, percentDigits: 2, separated: true });
   }
-  return { exp: matches.length === 1 ? matches[0][0] : undefined, expPercent };
+  reference.samples.push(...crop.filter(s => !percentageOnly || s.separated));
+  return hudResult(reference);
 }
 
 function hudAmountBox(source, box) {
@@ -630,8 +630,8 @@ function hudAmountBox(source, box) {
 
 async function readHudRegion(worker, source, box, cancelled, reference, requireLabel = false) {
   const amountBox = hudAmountBox(source, box);
-  const full = await readHudCrop(worker, source, box, cancelled, { requireLabel, requirePair: !!amountBox, reference });
-  if (amountBox && reference.hasLevelBadge && (full.expPercent !== undefined || reference.level) && !requireLabel) {
+  let result = await readHudCrop(worker, source, box, cancelled, { requireLabel, requirePair: !!amountBox, reference });
+  if (amountBox && reference.hasLevelBadge && (reference.samples.some(s => s.expPercent !== undefined) || reference.level) && !requireLabel) {
     // At low EXP a small first digit can merge with the P. Isolate the
     // amount between the label and the green bracket and require agreement
     // on two passes, even if the full line looked plausible.
@@ -654,17 +654,14 @@ async function readHudRegion(worker, source, box, cancelled, reference, requireL
       }
     }
     if (x0 !== undefined && x1 - x0 >= height * .4) {
-      const digits = await readHudCrop(worker, source, { ...box, x0, x1 }, cancelled, {
-        digitsOnly: true, reference: { ...reference, expPercent: full.expPercent }
-      });
-      if (digits.exp !== undefined) return digits;
+      result = await readHudCrop(worker, source, { ...box, x0, x1 }, cancelled, { digitsOnly: true, reference });
     }
   }
-  if (full.exp !== undefined || !amountBox) return full;
+  if (result.exp !== undefined || !amountBox) return result;
   // A separate crop keeps the glyphs of the percentage out of the retry.
   return readHudCrop(worker, source, amountBox, cancelled, {
-    isolated: !requireLabel, requireLabel,
-    reference: { ...reference, expPercent: full.expPercent ?? reference.expPercent }
+    isolated: !requireLabel, requireLabel, reference,
+    percentBox: hasHudExperienceReference(reference.level) ? { ...box, x0: amountBox.x1 } : undefined
   });
 }
 
@@ -674,21 +671,17 @@ async function readCenteredHud(worker, source, cancelled, markedBox, recoverHud)
   const regions = bottom ?? hudGaugeRegions(source, .73);
   const level = regions ? await readBadgeLevel(worker, source, regions.exp, cancelled, regions.level)
     : markedBox ? await readBottomLevel(worker, source, markedBox, cancelled) : undefined;
-  const reference = { recoverHud, level, fillPercent: regions?.fillPercent, identity: regions?.identity, hasLevelBadge: regions?.hasLevelBadge };
+  const reference = { samples: [], recoverHud, level, fillPercent: regions?.fillPercent, identity: regions?.identity, hasLevelBadge: regions?.hasLevelBadge };
   const automatic = regions ? await readHudRegion(worker, source, regions.exp, cancelled, reference) : {};
-  if (!bottom && !markedBox && automatic.exp === undefined) return {};
+  if (!bottom && !markedBox && level === undefined && automatic.exp === undefined) return { samples: [] };
   if (level === undefined && automatic.exp === undefined) {
     // A decoration can resemble the resource bars before a HUD value confirms the region.
     delete reference.identity;
     delete reference.fillPercent;
   }
   if (markedBox) {
-    const marked = await readHudCrop(worker, source, markedBox, cancelled, {
-      isolated: true, reference: { ...reference, expPercent: automatic.expPercent }
-    });
-    if (marked.exp !== undefined) {
-      return { ...reference, ...marked, marked: true };
-    }
+    const marked = await readHudCrop(worker, source, markedBox, cancelled, { isolated: true, marked: true, reference });
+    return { ...reference, ...marked };
   }
   return { ...reference, ...automatic };
 }
@@ -703,18 +696,17 @@ async function readBottomExp(worker, source, cancelled, reference) {
   // A centered widescreen HUD can still be visible when a resource bar
   // is empty. Require the EXP label when only the standard position is known.
   if (source.width / source.height < 1.55 || cancelled()) return reference;
-  let { level, expPercent } = reference;
+  let { level } = reference;
   for (const box of [
     { x0: source.width * .522, x1: source.width * .619, y0: source.height * .955, y1: source.height * .977 },
     { x0: source.width * .52, x1: source.width * .65, y0: source.height * .948, y1: source.height * .978 },
     { x0: source.width * .505, x1: source.width * .61, y0: source.height * .963, y1: source.height * .992 }
   ]) {
     if (level === undefined) level = await readBottomLevel(worker, source, box, cancelled);
-    const progress = await readHudRegion(worker, source, box, cancelled, { ...reference, level, expPercent }, true);
+    const progress = await readHudRegion(worker, source, box, cancelled, { ...reference, level }, true);
     if (progress.exp !== undefined) return { ...reference, ...progress, level };
-    expPercent ??= progress.expPercent;
   }
-  return { ...reference, level, expPercent };
+  return mergeHud(reference, { level });
 }
 
 async function readHudProgress(worker, source, cancelled, reference, { highContrast = false, wide = false } = {}) {
@@ -755,14 +747,14 @@ async function readHudProgress(worker, source, cancelled, reference, { highContr
   const resource = words.filter(word => /^[HM]P(?:\W|\d|$)/i.test(word.text) && word.bbox.x1 < expBox.x0 &&
     Math.abs(word.bbox.y0 - expBox.y0) < height * 1.05).sort((a, b) => b.bbox.x0 - a.bbox.x0)[0];
   const anchorText = [expWord.text, ...amounts.map(word => word.text)].join(' ');
-  const initial = parseHudExp(anchorText);
+  const initial = parseHudExp(anchorText, { allowJoined: hasHudExperienceReference(reference.level) });
   if (!resource && !badges.length && initial.expPercent === undefined) return values;
   const hudLevel = rows.find(text => /^\s*LV[.:]?\s*\d/i.test(text) && /\bEXP\b/i.test(text));
   const level = reference.level ?? (hudLevel && extractValues(hudLevel).values.level)
     ?? (panel && await readBadgeLevel(worker, hud, expBox, cancelled, panel.level))
     ?? await readBadgeLevel(worker, hud, expBox, cancelled);
-  const expPercent = reference.expPercent ?? initial.expPercent;
-  Object.assign(values, { level, expPercent });
+  values.level = level;
+  const frame = { ...reference, level };
   if (resource && !reference.identity && !values.identity) {
     const gaugeWidth = (expBox.x0 - resource.bbox.x0) / (/^MP/i.test(resource.text) ? 1 : 2);
     if (gaugeWidth >= height * 6 && gaugeWidth <= height * 18) {
@@ -773,7 +765,8 @@ async function readHudProgress(worker, source, cancelled, reference, { highContr
         hudBox.y0 + (expBox.y0 + gaugeWidth * .14) * yScale);
     }
   }
-  if (initial.exp !== undefined && hudExperienceFits(level, initial.exp, expPercent, reference.fillPercent)) values.exp = initial.exp;
+  const allowJoined = hasHudExperienceReference(level);
+  frame.samples.push(level === reference.level ? initial : parseHudExp(anchorText, { allowJoined }));
 
   if (!cancelled()) {
     const short = amounts.some(word => word.bbox.y1 - word.bbox.y0 < height * .67);
@@ -792,31 +785,32 @@ async function readHudProgress(worker, source, cancelled, reference, { highContr
     };
     await worker.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: 'EXP0123456789.,()%[] ' });
     const { data: exact } = await worker.recognize(panelImage(hud, tight, { invert: true }));
-    const refined = parseHudExp(exact.text);
-    if (refined.labeled && refined.exp !== undefined && refined.expPercent !== undefined &&
-        hudExperienceFits(level, refined.exp, reference.expPercent ?? refined.expPercent, reference.fillPercent)) {
-      values.exp = refined.exp;
-      values.expPercent = reference.expPercent ?? refined.expPercent;
-    }
+    const refined = parseHudExp(exact.text, { allowJoined });
+    if (refined.labeled && refined.expPercent !== undefined) frame.samples.push(refined);
     const percentWord = amounts.find(word => /^[\[(]|^\d{1,3}(?:[.,]\d{1,2})?%/.test(word.text));
     const amountBox = hudAmountBox(hud, bounds) ?? (percentWord && { ...bounds, x1: percentWord.bbox.x0 });
-    if (amountBox && values.exp === undefined && /^EXP[.:]?$/i.test(expWord.text)) {
-      const reading = await readHudCrop(worker, hud, { ...amountBox, x0: expBox.x1 }, cancelled, {
-        digitsOnly: true, reference: { ...reference, level, expPercent }
+    if (amountBox && hudResult(frame).exp === undefined && /^EXP[.:]?$/i.test(expWord.text)) {
+      await readHudCrop(worker, hud, { ...amountBox, x0: expBox.x1 }, cancelled, {
+        digitsOnly: true, reference: frame
       });
-      values.exp = reading.exp;
     }
-    if (values.exp === undefined) {
+    if (hudResult(frame).exp === undefined) {
       // Without a reliable boundary, require evidence that the OCR saw the
       // amount and percentage separately before trusting digits from this row.
-      const reading = await readHudCrop(worker, hud, bounds, cancelled, {
-        requireLabel: true, requirePair: true, reference: { ...reference, level }
+      await readHudCrop(worker, hud, bounds, cancelled, {
+        requireLabel: true, requirePair: true, reference: frame
       });
-      values.exp = reading.exp;
-      values.expPercent = reading.expPercent ?? values.expPercent;
     }
   }
   return values;
+}
+
+// A wide scan can recover a previously hidden level. Re-evaluate the same
+// frame's OCR evidence with that level before publishing any partial result.
+function mergeHud(hud, fallback) {
+  const frame = { ...hud, level: hud.level ?? fallback.level, identity: hud.identity ?? fallback.identity };
+  const { exp, expPercent, marked } = hudResult(frame);
+  return { ...frame, exp, expPercent, marked };
 }
 
 export function isWalletVisible(source, box) {
@@ -946,22 +940,18 @@ export async function recognizeSessionFrame(worker, source, cancelled, readDetai
     if (!balanceOnly) hud = await readCenteredHud(worker, source, cancelled, zones.exp, recoverHud);
     if (!balanceOnly && readDetails && !hud.identity && !zones.identity && !cancelled()) {
       const wide = await readHudProgress(worker, source, cancelled, hud, { wide: true });
-      hud = { ...hud, ...wide, exp: hud.exp ?? wide.exp, level: hud.level ?? wide.level };
+      hud = mergeHud(hud, wide);
     }
     if (!balanceOnly && !cancelled() && hud.exp === undefined) {
       hud = await readBottomExp(worker, source, cancelled, hud);
     }
     if (!balanceOnly && !cancelled() && (needsLevel() || hud.exp === undefined)) {
       const fallback = await readHudProgress(worker, source, cancelled, hud);
-      const level = hud.level ?? fallback.level;
-      const expPercent = hud.expPercent ?? fallback.expPercent;
-      const keepAmount = hud.exp !== undefined && hudExperienceFits(level, hud.exp, expPercent, hud.fillPercent);
-      hud = { ...hud, level, expPercent, exp: keepAmount ? hud.exp : fallback.exp,
-        identity: hud.identity ?? fallback.identity };
+      hud = mergeHud(hud, fallback);
     }
     if (!balanceOnly && !cancelled() && hud.exp === undefined) {
       const fallback = await readHudProgress(worker, source, cancelled, hud, { highContrast: true });
-      hud = { ...hud, ...fallback, level: fallback.level ?? hud.level, expPercent: fallback.expPercent ?? hud.expPercent };
+      hud = mergeHud(hud, fallback);
     }
   } catch {
     // A failed HUD crop should not discard a readable inventory.
