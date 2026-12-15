@@ -1,14 +1,14 @@
-import { setupPauseView, readPauseNotes, preparePauseAdjustments, refreshPauseAdjustments, renderPauseResults } from './pause-view.js?v=0.10.2';
-import { createSession, activeMilliseconds, returnToPause, stopSession, finishSession, fillSessionDetails, sameCharacterName, matchesCapture, MAX_LEVELS_PER_SESSION } from './session.js?v=0.10.2';
-import { experienceToNext } from './experience.js?v=0.10.2';
-import { saveProfile } from './profile.js?v=0.10.2';
-import { emptyState, restoreState } from './state.js?v=0.10.2';
-import { setupImageImport } from './ocr.js?v=0.10.2';
-import { setupScreenCapture } from './screen-capture.js?v=0.10.2';
-import { formatDuration } from './live-metrics.js?v=0.10.2';
-import { setupSessionOverlay } from './session-overlay.js?v=0.10.2';
-import { ATTRIBUTES, CHARACTER_FIELDS, COMBAT_FIELDS, PROGRESS_FIELDS } from './character-fields.js?v=0.10.2';
-import { JOBS, profileClass, classLabel, validClass } from './jobs.js?v=0.10.2';
+import { setupPauseView, readPauseNotes, preparePauseAdjustments, refreshPauseAdjustments, renderPauseResults } from './pause-view.js?v=0.11.0';
+import { createSession, activeMilliseconds, returnToPause, stopSession, finishSession, fillSessionDetails, sameCharacterName, matchesCapture, MAX_LEVELS_PER_SESSION } from './session.js?v=0.11.0';
+import { experienceToNext } from './experience.js?v=0.11.0';
+import { saveProfile } from './profile.js?v=0.11.0';
+import { emptyState, restoreState } from './state.js?v=0.11.0';
+import { setupImageImport } from './ocr.js?v=0.11.0';
+import { setupScreenCapture } from './screen-capture.js?v=0.11.0';
+import { formatDuration } from './live-metrics.js?v=0.11.0';
+import { setupSessionOverlay } from './session-overlay.js?v=0.11.0';
+import { ATTRIBUTES, CHARACTER_FIELDS, COMBAT_FIELDS, PROGRESS_FIELDS } from './character-fields.js?v=0.11.0';
+import { JOBS, profileClass, classLabel, validClass } from './jobs.js?v=0.11.0';
 
 const STORAGE_KEY = 'msproject-tracker.v1';
 const $ = id => document.getElementById(id);

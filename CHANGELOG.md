@@ -6,6 +6,8 @@ Entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Use Add
 
 ## Unreleased
 
+## [0.11.0](https://github.com/Rolorp/Msproject-tracker/tree/v0.11.0) - 2026-12-15
+
 ### Added
 
 - Pause, resume, finish and enter pause readings from the overlay. Both windows share the same manual edits. [Issue #21](https://github.com/Rolorp/Msproject-tracker/issues/21)
@@ -18,7 +20,6 @@ Entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Use Add
 ### Fixed
 
 - Verify a lower live inventory reading on a second frame before changing the displayed mesos rate. [Issue #21](https://github.com/Rolorp/Msproject-tracker/issues/21)
-
 - Exclude break activity from farming gains and rates. Validate each field automatically at pause and resume. Show the no-change shortcut when available and lock confirmed break totals during review. Include break movements in history and CSV. [Issue #21](https://github.com/Rolorp/Msproject-tracker/issues/21)
 
 ## [0.10.2](https://github.com/Rolorp/Msproject-tracker/tree/v0.10.2) - 2026-12-14

@@ -1,11 +1,11 @@
-import { boundaryKey, boundaryPoint, complete, openPause } from './pauses.js?v=0.10.2';
-import { recognizeSessionFrame, isWalletVisible } from './ocr-image.js?v=0.10.2';
-import { createOcrWorker } from './ocr-worker.js?v=0.10.2';
-import { freshFinishReading, recordLiveProgress, recordScreenProgress, sameCharacterName, matchesCapture } from './session.js?v=0.10.2';
-import { setupCaptureZones } from './screen-zones.js?v=0.10.2';
-import { liveMetrics, STALE_AFTER } from './live-metrics.js?v=0.10.2';
-import { pickupRegions } from './pickup-log.js?v=0.10.2';
-import { setupPickupCapture } from './pickup-capture.js?v=0.10.2';
+import { boundaryKey, boundaryPoint, complete, openPause } from './pauses.js?v=0.11.0';
+import { recognizeSessionFrame, isWalletVisible } from './ocr-image.js?v=0.11.0';
+import { createOcrWorker } from './ocr-worker.js?v=0.11.0';
+import { freshFinishReading, recordLiveProgress, recordScreenProgress, sameCharacterName, matchesCapture } from './session.js?v=0.11.0';
+import { setupCaptureZones } from './screen-zones.js?v=0.11.0';
+import { liveMetrics, STALE_AFTER } from './live-metrics.js?v=0.11.0';
+import { pickupRegions } from './pickup-log.js?v=0.11.0';
+import { setupPickupCapture } from './pickup-capture.js?v=0.11.0';
 
 const INTERVAL = 3500;
 const FINAL_BALANCE_INTERVAL = 2500;

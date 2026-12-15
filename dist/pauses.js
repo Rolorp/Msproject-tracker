@@ -1,4 +1,4 @@
-import { experienceToNext } from './experience.js?v=0.10.2';
+import { experienceToNext } from './experience.js?v=0.11.0';
 
 export const pointFields = ['level', 'exp', 'mesos'];
 export const complete = point => pointFields.every(key => point?.[key] != null);
