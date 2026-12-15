@@ -1,5 +1,5 @@
-import { CHARACTER_FIELDS } from './character-fields.js?v=0.11.0';
-import { parseOcrClass, validClass } from './jobs.js?v=0.11.0';
+import { CHARACTER_FIELDS } from './character-fields.js?v=0.11.1';
+import { parseOcrClass, validClass } from './jobs.js?v=0.11.1';
 
 export const OCR_FIELDS = CHARACTER_FIELDS;
 
@@ -54,7 +54,7 @@ function readPercent(segment) {
 
 // A crop of the HUD can lose the EXP label or one of the square brackets.
 // Keep the whole-line grammar so unrelated HP, MP and chat values stay out.
-export function parseHudExp(text) {
+export function parseHudExp(text, { allowJoined = false } = {}) {
   const cleaned = String(text).normalize('NFKC').trim().replace(/[\[\{]/g, '(').replace(/[\]\}]/g, ')').replace(/\s+/g, ' ');
   const prefix = cleaned.match(/^EXP(?=[. :()\d]|$)[.: ]*/i);
   const raw = cleaned.slice(prefix?.[0].length ?? 0);
@@ -62,12 +62,17 @@ export function parseHudExp(text) {
   const percentOnly = !pair && raw.match(/^\(?\s*(\d{1,3}(?:[.,]\d+)?)\s*%\s*\)?$/);
   // The opening bracket separates the amount even if OCR garbles the percentage.
   const exp = percentOnly ? null : parseInteger(pair ? pair[1] : raw.split('(', 1)[0]);
+  if (allowJoined && exp === null && prefix) {
+    const joined = parseJoinedHudExp(text);
+    if (joined) return { labeled: true, ...joined, percentDigits: 2 };
+  }
   const percentText = pair?.[2] ?? percentOnly?.[1];
   const percent = percentText === undefined ? NaN : Number(percentText.replace(',', '.'));
   return {
     labeled: !!prefix,
     exp: exp !== null && exp >= 0 ? exp : undefined,
-    expPercent: percent >= 0 && percent <= 100 ? percent : undefined
+    expPercent: percent >= 0 && percent <= 100 ? percent : undefined,
+    ...(percentText && { percentDigits: percentText.split(/[.,]/)[1]?.length ?? 0 })
   };
 }
 

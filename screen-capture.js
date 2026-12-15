@@ -1,11 +1,11 @@
-import { boundaryKey, boundaryPoint, complete, openPause } from './pauses.js?v=0.11.0';
-import { recognizeSessionFrame, isWalletVisible } from './ocr-image.js?v=0.11.0';
-import { createOcrWorker } from './ocr-worker.js?v=0.11.0';
-import { freshFinishReading, recordLiveProgress, recordScreenProgress, sameCharacterName, matchesCapture } from './session.js?v=0.11.0';
-import { setupCaptureZones } from './screen-zones.js?v=0.11.0';
-import { liveMetrics, STALE_AFTER } from './live-metrics.js?v=0.11.0';
-import { pickupRegions } from './pickup-log.js?v=0.11.0';
-import { setupPickupCapture } from './pickup-capture.js?v=0.11.0';
+import { boundaryKey, boundaryPoint, complete, openPause } from './pauses.js?v=0.11.1';
+import { recognizeSessionFrame, isWalletVisible } from './ocr-image.js?v=0.11.1';
+import { createOcrWorker } from './ocr-worker.js?v=0.11.1';
+import { freshFinishReading, recordLiveProgress, recordScreenProgress, sameCharacterName, matchesCapture } from './session.js?v=0.11.1';
+import { setupCaptureZones } from './screen-zones.js?v=0.11.1';
+import { liveMetrics, STALE_AFTER } from './live-metrics.js?v=0.11.1';
+import { pickupRegions } from './pickup-log.js?v=0.11.1';
+import { setupPickupCapture } from './pickup-capture.js?v=0.11.1';
 
 const INTERVAL = 3500;
 const FINAL_BALANCE_INTERVAL = 2500;
@@ -21,6 +21,26 @@ function retainIdentity(previous, reading) {
   if (!previous || previous.name && reading.name && !sameCharacterName(previous.name, reading.name)) return reading;
   return { ...reading, name: reading.name ?? previous.name, job: reading.job ?? previous.job,
     specialization: reading.specialization ?? (!reading.job || reading.job === previous.job ? previous.specialization : undefined) };
+}
+
+function retainRetry(previous, reading, forReview) {
+  if (!previous || previous.name && reading.name && !sameCharacterName(previous.name, reading.name)) return reading;
+  const retained = retainIdentity(previous, reading);
+  retained.mapVisible ||= previous.mapVisible;
+  if (!reading.map) {
+    retained.map = previous.map;
+    retained.mapConfirmed = previous.mapConfirmed;
+  }
+  // An initial retry can skip an already confirmed balance. Preserve its
+  // original age and never feed a previous balance into live accounting.
+  if (!forReview) return retained;
+  retained.level ??= previous.level;
+  if (reading.mesos === undefined && previous.mesos !== undefined) {
+    retained.mesos = previous.mesos;
+    retained.inventory = previous.inventory;
+    retained.balanceCapturedAt = previous.balanceCapturedAt;
+  }
+  return retained;
 }
 
 export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundary) {
@@ -419,6 +439,7 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
               if (!updated) return;
               armDeadline();
               if (key || balanceOnly) return;
+              if (forReview) reading = retainRetry(previousReading, reading, forReview);
               diagnosis = { ...reading, capturedAt };
               const display = readDetails ? retainIdentity(previousDetails, reading) : reading;
               if (readDetails && (display.name || display.job)) current.details = display;
@@ -488,11 +509,7 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
         }
         return;
       }
-      if (previousReading && (!values.name || !previousReading.name || sameCharacterName(values.name, previousReading.name))) {
-        values = { ...retainIdentity(previousReading, values),
-          map: values.map ?? previousReading.map, mapConfirmed: values.map ? values.mapConfirmed : previousReading.mapConfirmed,
-          mapVisible: values.mapVisible || previousReading.mapVisible };
-      }
+      values = retainRetry(previousReading, values, forReview);
       if ((readMap && !expired) || values.map) current.location = values;
       if (readDetails) {
         values = retainIdentity(previousDetails, values);
@@ -538,9 +555,12 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
       const mapMissing = readMap && !values.mapConfirmed && values.mapVisible;
       const identityMissing = readDetails && !current.detailsRead &&
         (values.exp !== undefined || values.name || values.job);
+      const initialExpMissing = forReview && !session && values.exp === undefined;
       if (phase !== 'finishing' && !previousReading) {
         if (phase === 'running' && live.pendingWallet?.at === capturedAt) retry = { ...values, mesos: undefined };
-        else if (balanceMissing || mapMissing || identityMissing) retry = values;
+        else if (initialExpMissing || balanceMissing || mapMissing || identityMissing) {
+          retry = { ...values, balanceCapturedAt: capturedAt };
+        }
       }
     } catch {
       if (connection === current && current.worker) {

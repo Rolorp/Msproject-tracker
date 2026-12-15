@@ -1,18 +1,52 @@
-import { parseOcrClass, validClass } from './jobs.js?v=0.11.0';
-import { experienceToNext, fitsLevelPercentage } from './experience.js?v=0.11.0';
+import { parseOcrClass, validClass } from './jobs.js?v=0.11.1';
+import { experienceToNext, fitsLevelPercentage } from './experience.js?v=0.11.1';
 
 export function hasHudExperienceReference(level) {
   return experienceToNext(level) !== undefined;
 }
 
-export function hudExperienceFits(level, exp, percent, fillPercent) {
+// Group only independent OCR passes from the current frame. The HUD prints
+// hundredths, so 16.00% provides more evidence than a partial read of 16%.
+export function selectHudExperience(samples, level, fillPercent) {
   const required = experienceToNext(level);
-  if (!required) return true;
-  const computed = exp * 100 / required;
-  if (exp > required || fillPercent !== undefined && Math.abs(computed - fillPercent) > 8) return false;
-  if (percent === undefined) return true;
-  // OCR may lose the decimal places of the HUD's percentage.
-  return fitsLevelPercentage(level, exp, percent);
+  const percentages = samples.filter(s => s.expPercent !== undefined && s.percentDigits <= 2);
+  const precise = percentages.filter(s => s.percentDigits === 2);
+  const candidates = new Map();
+  for (const sample of samples) {
+    const { exp, expPercent, percentDigits } = sample;
+    if (!Number.isSafeInteger(exp) || exp < 0 || required && exp > required) continue;
+    const pair = sample.labeled && expPercent !== undefined && percentDigits === 2;
+    let percent = percentDigits <= 2 ? expPercent : undefined;
+    if (required && precise.length) {
+      const hundredths = Math.round(exp * 10000 / required);
+      // A conflicting pair cannot vote for the digits in a different pair.
+      if (percentDigits === 2 && percent !== undefined && Math.round(percent * 100) !== hundredths) continue;
+      const match = precise.find(s => Math.round(s.expPercent * 100) === hundredths);
+      if (!match) continue;
+      percent = match.expPercent;
+    } else if (required) {
+      // Only a weak or missing percentage needs the gauge. No fill estimate
+      // is common immediately after leveling up.
+      if (fillPercent !== undefined && Math.abs(exp * 100 / required - fillPercent) > 8) continue;
+      const match = percentages.find(s => fitsLevelPercentage(level, exp, s.expPercent));
+      if (percentages.length && !match) continue;
+      percent = match?.expPercent;
+    }
+    const reading = candidates.get(exp) ?? { exp, count: 0 };
+    reading.count++;
+    reading.pair ||= pair;
+    reading.marked ||= sample.marked;
+    if (pair || reading.expPercent === undefined) reading.expPercent = percent;
+    candidates.set(exp, reading);
+  }
+
+  let choices = [...candidates.values()];
+  // Several integers can produce the same rounded percentage. A second
+  // observation of one amount can resolve a tie. The gauge never can.
+  if (choices.length > 1) choices = choices.filter(reading => reading.count >= 2);
+  const [chosen] = choices;
+  if (choices.length !== 1 || !chosen.pair && chosen.count < 2) return {};
+  return { exp: chosen.exp, expPercent: chosen.expPercent, marked: chosen.marked };
 }
 
 // On small shared windows the percent sign can look like a third decimal.
@@ -28,7 +62,7 @@ export function corroboratedHudAmount(samples, level, fillPercent) {
   }
   const candidates = new Map();
   for (const { exp, hundredths } of pairs) {
-    if (!hudExperienceFits(level, exp, undefined, fillPercent)) continue;
+    if (exp > required || fillPercent !== undefined && Math.abs(exp * 100 / required - fillPercent) > 8) continue;
     const exact = exp * 10000 / required;
     if (Math.floor(exact) !== hundredths && Math.round(exact) !== hundredths) continue;
     if (pairs.filter(pair => pair.exp === exp).length < 2 ||
