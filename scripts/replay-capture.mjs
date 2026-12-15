@@ -370,6 +370,9 @@ try {
     assert.ok(count, 'empty map catalog');
     console.log(`Synthetic minimaps · ${count - misses.length}/${count} labels confirmed`);
     assert.deepEqual(misses, [], 'wrong or unconfirmed labels');
+  } else if (process.argv.includes('--manual-pauses')) {
+    const { replayManualPause } = await import('./replay-pauses.mjs');
+    await replayManualPause(evaluate, waitFor, process.argv.includes('--overlay'));
   } else await runSyntheticReplay(evaluate);
 } finally {
   socket?.close();
@@ -441,6 +444,17 @@ async function runSyntheticReplay(evaluate) {
         if (retryExp) {
           await waitFor(() => evaluate('!document.getElementById("screen-read").disabled'), 'retry complete');
           assert.match(await evaluate('document.getElementById("screen-review").textContent'), /267\.790 mesos/);
+        }
+        if (process.argv.includes('--pauses')) {
+          // Restore the inventory closed by the initial EXP retry scenario.
+          if (retryExp) {
+            await draw({ ...mode, walletX: 532, amount: '267,790' });
+            await delay(350);
+          }
+          const { replayPause } = await import('./replay-pauses.mjs');
+          await replayPause({ evaluate, draw, click, mode, waitFor, field, overlay });
+          console.log(label + ' · pause, resume, rates and saved totals verified');
+          continue;
         }
         if (width === 2560) {
           await waitFor(() => evaluate('!document.getElementById("screen-read").disabled'), `${label} ready to move inventory`);
@@ -526,7 +540,10 @@ async function runSyntheticReplay(evaluate) {
           await click('stop');
           const finish = 'document.getElementById("finish-form")';
           await waitFor(() => evaluate(`!${finish}.hidden && ${finish}.elements.mesos.value === ''`), 'final balance pending');
-          if (overlay) await waitFor(() => evaluate(`!${pip}`), 'overlay closed on finish');
+          if (overlay) {
+            await waitFor(() => evaluate(field('finish-prompt') + '?.includes("Abre el inventario")'), 'final inventory prompt');
+            assert.equal(await evaluate(pip + '.document.getElementById("overlay-save").disabled'), true);
+          }
           const balance = windowed ? '175,533' : '0';
           await draw({ ...mode, walletX: 977, amount: balance, expGain: true });
           await waitFor(() => evaluate(`${finish}.elements.mesos.value === '${balance.replace(',', '')}' && ${finish}.elements.exp.value === '85921'`),
@@ -551,9 +568,13 @@ async function runSyntheticReplay(evaluate) {
           : '';
         console.log(`${label} · EXP, name, map, and balance verified${pickups}`);
       } catch (error) {
-        const status = await evaluate(`['screen-review', 'screen-pickups', 'screen-pickups-status']
+        const status = await evaluate(`['screen-review', 'screen-pickups', 'screen-pickups-status','pause-prompt','screen-status','message']
           .map(id => document.getElementById(id).textContent)`);
         console.error(label, await read(), status);
+        if (process.argv.includes('--pauses')) {
+          console.error(await evaluate(`[JSON.parse(localStorage.getItem('msproject-tracker.v1'))?.current?.pauses,
+            Array.from(document.querySelectorAll('#finish-form :invalid'), field => [field.name, field.validationMessage])]`));
+        }
         throw error;
       } finally {
         await evaluate('if (window.originalNow) { Date.now = window.originalNow; delete window.originalNow; }');

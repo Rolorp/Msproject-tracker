@@ -1,13 +1,14 @@
-import { createSession, activeMilliseconds, pauseSession, resumeSession, stopSession, finishSession, fillSessionDetails, sameCharacterName, matchesCapture, MAX_LEVELS_PER_SESSION } from './session.js?v=0.10.2';
-import { experienceToNext } from './experience.js?v=0.10.2';
-import { saveProfile } from './profile.js?v=0.10.2';
-import { emptyState, restoreState } from './state.js?v=0.10.2';
-import { setupImageImport } from './ocr.js?v=0.10.2';
-import { setupScreenCapture } from './screen-capture.js?v=0.10.2';
-import { formatDuration } from './live-metrics.js?v=0.10.2';
-import { setupSessionOverlay } from './session-overlay.js?v=0.10.2';
-import { ATTRIBUTES, CHARACTER_FIELDS, COMBAT_FIELDS, PROGRESS_FIELDS } from './character-fields.js?v=0.10.2';
-import { JOBS, profileClass, classLabel, validClass } from './jobs.js?v=0.10.2';
+import { setupPauseView, readPauseNotes, preparePauseAdjustments, refreshPauseAdjustments, renderPauseResults } from './pause-view.js?v=0.11.0';
+import { createSession, activeMilliseconds, returnToPause, stopSession, finishSession, fillSessionDetails, sameCharacterName, matchesCapture, MAX_LEVELS_PER_SESSION } from './session.js?v=0.11.0';
+import { experienceToNext } from './experience.js?v=0.11.0';
+import { saveProfile } from './profile.js?v=0.11.0';
+import { emptyState, restoreState } from './state.js?v=0.11.0';
+import { setupImageImport } from './ocr.js?v=0.11.0';
+import { setupScreenCapture } from './screen-capture.js?v=0.11.0';
+import { formatDuration } from './live-metrics.js?v=0.11.0';
+import { setupSessionOverlay } from './session-overlay.js?v=0.11.0';
+import { ATTRIBUTES, CHARACTER_FIELDS, COMBAT_FIELDS, PROGRESS_FIELDS } from './character-fields.js?v=0.11.0';
+import { JOBS, profileClass, classLabel, validClass } from './jobs.js?v=0.11.0';
 
 const STORAGE_KEY = 'msproject-tracker.v1';
 const $ = id => document.getElementById(id);
@@ -263,6 +264,9 @@ function applyScreenValues(values, identity = values) {
       return enriched !== current.current ? { ...current, current: enriched } : current;
     });
   }
+  if (session?.status === 'paused') {
+    for (const key of ['level', 'exp', 'mesos']) setCaptureField($('pause-form').elements[key], values[key]);
+  }
   if (session && session.status !== 'finishing') return '';
   if (session && variant) {
     const hint = $('finish-name-hint');
@@ -299,16 +303,19 @@ function showFormFeedback(form, text = '') {
   feedback.hidden = !text;
 }
 
+const formatMetric = value => value == null ? 'Pendiente' : numberFormat.format(value);
+
 function renderResults() {
   const result = state.history.find(session => session.id === selectedResultId) || state.history[0];
   $('results').hidden = !result;
   if (!result) return;
   const elapsed = $('time-basis').value === 'elapsed';
-  $('result-exp').textContent = numberFormat.format(result.expGained);
-  $('result-exp-rate').textContent = numberFormat.format(elapsed ? result.elapsedExpPerHour : result.expPerHour);
-  $('result-mesos').textContent = numberFormat.format(result.netMesos);
-  $('result-mesos-rate').textContent = numberFormat.format(elapsed ? result.elapsedMesosPerHour : result.mesosPerHour);
+  $('result-exp').textContent = formatMetric(result.expGained);
+  $('result-exp-rate').textContent = formatMetric(elapsed ? result.elapsedExpPerHour : result.expPerHour);
+  $('result-mesos').textContent = formatMetric(result.netMesos);
+  $('result-mesos-rate').textContent = formatMetric(elapsed ? result.elapsedMesosPerHour : result.mesosPerHour);
   $('result-duration').textContent = `${dateFormat.format(result.startedAt)} · Tiempo activo ${formatDuration(result.activeMs)} · Tiempo total ${formatDuration(result.elapsedMs)}`;
+  renderPauseResults(result);
   renderProfileSnapshot(result.characterSnapshot);
 }
 
@@ -321,7 +328,7 @@ function renderHistory() {
   body.replaceChildren();
   for (const session of state.history) {
     const row = document.createElement('tr');
-    for (const value of [dateFormat.format(session.startedAt), session.map || 'Sin mapa', formatDuration(session.activeMs), numberFormat.format(session.expPerHour), numberFormat.format(session.mesosPerHour)]) {
+    for (const value of [dateFormat.format(session.startedAt), session.map || 'Sin mapa', formatDuration(session.activeMs), formatMetric(session.expPerHour), formatMetric(session.mesosPerHour)]) {
       const cell = document.createElement('td');
       cell.textContent = value;
       row.append(cell);
@@ -353,7 +360,7 @@ function render() {
   $('running-info').hidden = !session || isFinishing;
   $('finish-form').hidden = !isFinishing;
   $('timer-controls').hidden = !session || isFinishing;
-  $('pause').textContent = session?.status === 'paused' ? 'Reanudar' : 'Pausar';
+  pauseView.render(session);
   const statuses = { running: 'En curso', paused: 'En pausa', finishing: 'Finalizada' };
   $('status').textContent = statuses[session?.status] || 'Lista para empezar';
   $('running-heading').textContent = session?.status === 'paused' ? 'Sesión en pausa' : 'Sesión en curso';
@@ -365,11 +372,13 @@ function render() {
     $('finish-name-hint').hidden = true;
     const form = $('finish-form');
     form.reset();
-    form.elements.level.value = session.initialLevel;
+    const lastPause = session.pauses?.at(-1);
+    form.elements.level.value = lastPause?.after.level ?? lastPause?.before.level ?? session.initialLevel;
     form.elements.level.min = session.initialLevel;
     capturedInputs.set(form.elements.level, form.elements.level.value);
     showFormFeedback(form);
-    $('level-requirements').replaceChildren();
+    renderRequirements();
+    preparePauseAdjustments(session);
     initializedFinishId = session.id;
   }
   if (!isFinishing) initializedFinishId = null;
@@ -430,20 +439,13 @@ $('profile-form').addEventListener('submit', async event => {
   }
 });
 
-$('pause').addEventListener('click', () => updateState(current => ({
-  ...current,
-  current: current.current.status === 'paused'
-    ? resumeSession(current.current, Date.now()) : pauseSession(current.current, Date.now())
-})));
-
 $('stop').addEventListener('click', () => {
   const endedAt = Date.now();
   updateState(current => ({ ...current, current: stopSession(current.current, endedAt) }));
 });
 $('continue').addEventListener('click', () => updateState(current => {
-  const session = { ...current.current, status: 'paused' };
-  delete session.endedAt;
-  return { ...current, current: session };
+  const { level, exp, mesos } = Object.fromEntries(new FormData($('finish-form')));
+  return { ...current, current: returnToPause(current.current, { level: exp === '' ? '' : level, exp, mesos }) };
 }));
 
 function resetSessionInputs() {
@@ -471,19 +473,35 @@ $('cancel-session').addEventListener('click', async () => {
 });
 
 $('finish-form').elements.level.addEventListener('input', renderRequirements);
+$('finish-form').addEventListener('input', event => {
+  if (/^(level$|exp$|mesos$|requirement-)/.test(event.target.name)) refreshPauseAdjustments(state.current);
+  screenCapture.refresh();
+});
 $('finish-form').addEventListener('submit', async event => {
   event.preventDefault();
   showFormFeedback(event.target);
   const data = Object.fromEntries(new FormData(event.target));
   const session = state.current;
-  if (session?.status !== 'finishing') return;
-  const pickupSummary = await screenCapture.getPickupSummary(session.id);
-  const saved = await updateState(current => {
-    if (current.current?.id !== session.id || current.current?.endedAt !== session.endedAt) return current;
-    const completed = finishSession(current.current, { ...data, pickupSummary });
-    return { ...current, current: null, history: [completed, ...current.history] };
-  });
-  if (saved && !state.current) resetSessionInputs();
+  const form = event.target;
+  if (session?.status !== 'finishing' || form.getAttribute('aria-busy') === 'true') return;
+  const actions = [form.querySelector('[type="submit"]'), $('continue'), $('cancel-session')];
+  form.setAttribute('aria-busy', 'true');
+  for (const action of actions) action.disabled = true;
+  screenCapture.refresh();
+  try {
+    data.pauseNotes = readPauseNotes();
+    const pickupSummary = await screenCapture.getPickupSummary(session.id);
+    const saved = await updateState(current => {
+      if (current.current?.id !== session.id || current.current?.endedAt !== session.endedAt) return current;
+      const completed = finishSession(current.current, { ...data, pickupSummary });
+      return { ...current, current: null, history: [completed, ...current.history] };
+    });
+    if (saved && !state.current) resetSessionInputs();
+  } finally {
+    form.removeAttribute('aria-busy');
+    for (const action of actions) action.disabled = false;
+    screenCapture.refresh();
+  }
 });
 
 for (const id of ['start-form', 'finish-form']) {
@@ -505,7 +523,8 @@ function csvText(value) {
 }
 
 $('export').addEventListener('click', () => {
-  const headers = ['id', 'inicio', 'fin', 'personaje', 'mapa', 'nivel_inicial', 'nivel_final', 'exp_inicial', 'exp_final', 'exp_requerida_por_nivel_manual', 'mesos_iniciales', 'mesos_finales', 'depositos_externos', 'retiros_externos', 'coste_consumibles_inventario', 'segundos_activos', 'segundos_totales', 'exp_ganada', 'mesos_netos', 'exp_h_activa', 'mesos_h_activa', 'exp_h_total', 'mesos_h_total', 'perfil_id', 'perfil_al_inicio_json', 'job', 'especializacion'];
+  const headers = ['id', 'inicio', 'fin', 'personaje', 'mapa', 'nivel_inicial', 'nivel_final', 'exp_inicial', 'exp_final', 'exp_requerida_por_nivel_manual', 'mesos_iniciales', 'mesos_finales', 'depositos_externos', 'retiros_externos', 'coste_consumibles_inventario', 'segundos_activos', 'segundos_totales', 'exp_ganada', 'mesos_netos', 'exp_h_activa', 'mesos_h_activa', 'exp_h_total', 'mesos_h_total', 'perfil_id', 'perfil_al_inicio_json', 'job', 'especializacion',
+    'numero_pausas', 'segundos_pausa', 'exp_pausa', 'mesos_pausa', 'exp_global', 'mesos_globales', 'estado_pausas', 'pausas_json'];
   const rows = state.history.map(session => [
     csvText(session.id), csvText(new Date(session.startedAt).toISOString()), csvText(new Date(session.endedAt).toISOString()),
     csvText(session.character), csvText(session.map), session.initialLevel, session.finalLevel,
@@ -513,7 +532,11 @@ $('export').addEventListener('click', () => {
     session.initialMesos, session.finalMesos, session.externalDeposits, session.externalWithdrawals, session.inventoryCost,
     session.activeMs / 1000, session.elapsedMs / 1000, session.expGained, session.netMesos,
     session.expPerHour, session.mesosPerHour, session.elapsedExpPerHour, session.elapsedMesosPerHour,
-    csvText(session.profileId), csvText(JSON.stringify(session.characterSnapshot ?? null)), csvText(session.job), csvText(session.specialization)
+    csvText(session.profileId), csvText(JSON.stringify(session.characterSnapshot ?? null)), csvText(session.job), csvText(session.specialization),
+    session.pauses?.length, session.pauseTotals && session.pauseTotals.ms / 1000, session.pauseTotals?.exp, session.pauseTotals?.mesos,
+    session.rawExp, session.rawMesos, !session.pauseTotals ? 'sin_registro'
+      : session.pauseTotals.exp == null || session.pauseTotals.mesos == null ? 'pendiente' : 'completo',
+    csvText(session.pauses && JSON.stringify(session.pauses))
   ].join(','));
   const blob = new Blob(['\uFEFF', headers.join(','), '\r\n', rows.join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
@@ -558,8 +581,9 @@ const startForm = $('start-form');
 startForm.elements.job.append(...Object.keys(JOBS).map(job => new Option(job, job)));
 startForm.elements.job.addEventListener('input', () => updateSpecializations(startForm.elements.specialization.value, startForm));
 setupImageImport(applyScreenValues);
-const updateOverlay = setupSessionOverlay();
-const screenCapture = setupScreenCapture(() => state.current, applyScreenValues, updateOverlay);
+const pauseView = setupPauseView(() => state.current, updateState);
+const updateOverlay = setupSessionOverlay(pauseView.attachOverlay);
+const screenCapture = setupScreenCapture(() => state.current, applyScreenValues, metrics => updateOverlay(metrics, state.current), pauseView.onRead);
 $('profile-form').elements.job.addEventListener('input', () => updateSpecializations($('profile-form').elements.specialization.value));
 render();
 setInterval(updateClock, 250);

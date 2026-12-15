@@ -1,10 +1,10 @@
-import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryLabelRegions, inventoryFooterRegions, hudGaugeRegions, levelBadges, hudIdentityBox, hudLevelBox, minimapLocationBands, minimapHeaderRegions } from './ocr-panels.js?v=0.10.2';
-import { extractValues, layoutText, OCR_FIELDS, parseHudExp } from './ocr-parser.js?v=0.10.2';
-import { extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, selectHudExperience, mergeReadings } from './ocr-evidence.js?v=0.10.2';
-import { balanceDigits, minimapNumeral, resizePixels, panelPixels, trimBalanceBorders } from './ocr-pixels.js?v=0.10.2';
-import { parseClass, parseOcrClass } from './jobs.js?v=0.10.2';
-import { canKeepLevel } from './experience.js?v=0.10.2';
-import { canonicalMapLabel } from './map-catalog.js?v=0.10.2';
+import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryLabelRegions, inventoryFooterRegions, hudGaugeRegions, levelBadges, hudIdentityBox, hudLevelBox, minimapLocationBands, minimapHeaderRegions } from './ocr-panels.js?v=0.11.0';
+import { extractValues, layoutText, OCR_FIELDS, parseHudExp } from './ocr-parser.js?v=0.11.0';
+import { corroboratedHudAmount, extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, selectHudExperience, mergeReadings } from './ocr-evidence.js?v=0.11.0';
+import { balanceDigits, minimapNumeral, resizePixels, panelPixels, trimBalanceBorders } from './ocr-pixels.js?v=0.11.0';
+import { parseClass, parseOcrClass } from './jobs.js?v=0.11.0';
+import { canKeepLevel } from './experience.js?v=0.11.0';
+import { canonicalMapLabel } from './map-catalog.js?v=0.11.0';
 
 function imagePixels(image) {
   const canvas = document.createElement('canvas');
@@ -555,7 +555,7 @@ function hudResult({ samples, level, fillPercent }) {
 async function readHudCrop(worker, source, box, cancelled,
   { isolated = false, requireLabel = false, requirePair = false, digitsOnly = false, marked, reference, percentBox } = {}) {
   if (box.x1 - box.x0 < 4 || box.y1 - box.y0 < 4) return hudResult(reference);
-  const crop = [];
+  const crop = [], damaged = [];
   let percentageOnly = false;
   const passes = [
     ['7', { invert: true }],
@@ -579,6 +579,7 @@ async function readHudCrop(worker, source, box, cancelled,
       tessedit_char_whitelist: digitsOnly ? '0123456789., ' : 'EXP0123456789.,()%[] '
     });
     const { data } = await worker.recognize(panelImage(source, box, options));
+    if (reference.recoverHud && !digitsOnly) damaged.push(data.text);
     const sample = parseHudExp(data.text, { allowJoined: !digitsOnly && hasHudExperienceReference(reference.level) });
     const { labeled, exp, expPercent } = sample;
     if (requireLabel && !labeled || digitsOnly && (labeled || expPercent !== undefined)) continue;
@@ -592,6 +593,11 @@ async function readHudCrop(worker, source, box, cancelled,
       const result = selectHudExperience([...reference.samples, ...crop], reference.level, reference.fillPercent);
       if (result.exp === exp) break;
     }
+  }
+  if (damaged.length && hudResult(reference).exp == null &&
+      selectHudExperience(crop, reference.level, reference.fillPercent).exp == null) {
+    const recovered = corroboratedHudAmount(damaged, reference.level, reference.fillPercent);
+    if (recovered) crop.push({ ...recovered, labeled: true, percentDigits: 2, separated: true });
   }
   reference.samples.push(...crop.filter(s => !percentageOnly || s.separated));
   return hudResult(reference);
@@ -659,13 +665,13 @@ async function readHudRegion(worker, source, box, cancelled, reference, requireL
   });
 }
 
-async function readCenteredHud(worker, source, cancelled, markedBox) {
+async function readCenteredHud(worker, source, cancelled, markedBox, recoverHud) {
   const bottom = hudGaugeRegions(source);
   // A shared desktop can include the game window with unused space below it.
   const regions = bottom ?? hudGaugeRegions(source, .73);
   const level = regions ? await readBadgeLevel(worker, source, regions.exp, cancelled, regions.level)
     : markedBox ? await readBottomLevel(worker, source, markedBox, cancelled) : undefined;
-  const reference = { samples: [], level, fillPercent: regions?.fillPercent, identity: regions?.identity, hasLevelBadge: regions?.hasLevelBadge };
+  const reference = { samples: [], recoverHud, level, fillPercent: regions?.fillPercent, identity: regions?.identity, hasLevelBadge: regions?.hasLevelBadge };
   const automatic = regions ? await readHudRegion(worker, source, regions.exp, cancelled, reference) : {};
   if (!bottom && !markedBox && level === undefined && automatic.exp === undefined) return { samples: [] };
   if (level === undefined && automatic.exp === undefined) {
@@ -920,7 +926,7 @@ async function readFrameBalance(worker, source, getAnalysis, cancelled, { marked
 }
 
 export async function recognizeSessionFrame(worker, source, cancelled, readDetails = false, searchInventory = true, zones = {}, onPartial,
-  { balanceOnly = false, scanInventoryLabels = true, readMap = readDetails, previousBalanceBox, lastProgress } = {}) {
+  { balanceOnly = false, recoverHud = false, scanInventoryLabels = true, readMap = readDetails, previousBalanceBox, lastProgress } = {}) {
   let balance = { inventory: 'pending' };
   const checkCached = lastProgress && previousBalanceBox && !zones.mesos && !balanceOnly;
   if (checkCached) {
@@ -931,7 +937,7 @@ export async function recognizeSessionFrame(worker, source, cancelled, readDetai
   let hud = {};
   const needsLevel = () => hud.level === undefined && !canKeepLevel(lastProgress, hud.exp, hud.expPercent);
   try {
-    if (!balanceOnly) hud = await readCenteredHud(worker, source, cancelled, zones.exp);
+    if (!balanceOnly) hud = await readCenteredHud(worker, source, cancelled, zones.exp, recoverHud);
     if (!balanceOnly && readDetails && !hud.identity && !zones.identity && !cancelled()) {
       const wide = await readHudProgress(worker, source, cancelled, hud, { wide: true });
       hud = mergeHud(hud, wide);

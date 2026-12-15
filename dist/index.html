@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#10241f">
   <meta name="description" content="Mide la EXP y los mesos por hora de tus sesiones de MapleStory Classic World.">
   <title>MSproject tracker</title>
-  <link rel="stylesheet" href="styles.css?v=0.10.2">
-  <script type="module" src="app.js?v=0.10.2"></script>
+  <link rel="stylesheet" href="styles.css?v=0.11.0">
+  <script type="module" src="app.js?v=0.11.0"></script>
 </head>
 <body>
   <header class="topbar">
@@ -79,6 +79,11 @@
           <button id="pause" type="button" class="secondary">Pausar</button>
           <button id="stop" type="button">Finalizar</button>
         </div>
+        <div id="pause-actions" hidden>
+          <p id="pause-prompt" role="status"></p>
+          <button type="button" class="resume-shortcut" id="skip-pause" aria-describedby="skip-description">Reanudar sin cambios</button>
+          <p class="form-hint" id="skip-description">Solo si tu EXP y tus mesos siguen iguales.</p>
+        </div>
         <div id="overlay-controls" hidden>
           <button type="button" class="text-button" id="overlay-toggle" aria-describedby="overlay-hint">
             <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
@@ -135,6 +140,30 @@
           <button class="full" type="submit">Iniciar sesión</button>
         </form>
         <div id="running-info" hidden><h2 id="running-heading">Sesión en curso</h2><p>Al finalizar, el tracker completa los valores disponibles de la ventana compartida.</p><dl id="initial-values"></dl></div>
+        <section id="pause-panel" hidden>
+          <p id="pause-help" class="form-hint"></p>
+          <details id="pause-entry">
+            <summary>Revisar o completar datos</summary>
+            <form id="pause-form">
+              <p class="form-hint" id="pause-entry-label"></p>
+              <button type="button" class="secondary image-import" data-ocr-form="pause-form">Leer valores de una imagen</button>
+              <div class="fields">
+                <div class="field-row">
+                  <label>Nivel<input name="level" type="number" min="1" step="1" inputmode="numeric" required></label>
+                  <label>EXP<input name="exp" type="number" min="0" step="1" inputmode="numeric" required></label>
+                </div>
+                <label>Mesos<input name="mesos" type="number" min="0" step="1" inputmode="numeric" required></label>
+              </div>
+              <p class="form-hint pause-error" role="alert" hidden></p>
+              <div class="pause-submit">
+                <button type="button" class="secondary discard-edit" hidden>Descartar edición</button>
+                <button type="submit">Confirmar lectura</button>
+              </div>
+            </form>
+          </details>
+          <button type="button" class="secondary" id="accept-late" hidden>Confirmar lectura anterior</button>
+          <button type="button" class="text-button" id="partial-resume" hidden>Reanudar con datos pendientes</button>
+        </section>
         <form id="finish-form" hidden>
           <h2>Al terminar</h2>
           <button class="secondary image-import" type="button" data-ocr-form="finish-form">Leer valores de una imagen</button>
@@ -144,8 +173,14 @@
             <div class="field-row"><label>Nivel final<input name="level" type="number" min="1" step="1" required inputmode="numeric"></label><label>EXP final<input name="exp" type="number" min="0" step="1" required inputmode="numeric"></label></div>
             <div id="level-requirements"></div>
             <label>Mesos finales<input name="mesos" type="number" min="0" step="1" required inputmode="numeric" aria-describedby="finish-mesos-status"><small id="finish-mesos-status" class="finish-mesos-status" role="status" hidden></small></label>
+            <details id="pause-adjustments" hidden>
+              <summary>Revisar variaciones de las pausas</summary>
+              <p class="form-hint">Cada pausa muestra el cambio entre el inicio y el fin. Completa solo las variaciones pendientes. Usa un signo negativo para pérdidas o gastos.</p>
+              <p class="form-hint">Los motivos son opcionales y no alteran los totales confirmados.</p>
+              <div id="pause-corrections"></div>
+            </details>
             <details><summary>Ajustar movimientos y consumibles</summary>
-              <p class="form-hint">Las compras pagadas durante la sesión ya están reflejadas en tu saldo. Introduce aquí el valor de consumibles que tenías antes y utilizaste durante la sesión.</p>
+              <p class="form-hint">Incluye solo movimientos del tiempo activo. Las compras ya están reflejadas en tu saldo. Introduce aquí el valor de consumibles que tenías antes y utilizaste durante la sesión.</p>
               <label>Coste de consumibles del inventario<input name="inventoryCost" type="number" min="0" step="1" value="0" inputmode="numeric"></label>
               <label>Mesos recibidos de banco u otros personajes<input name="deposits" type="number" min="0" step="1" value="0" inputmode="numeric"></label>
               <label>Mesos enviados a banco u otros personajes<input name="withdrawals" type="number" min="0" step="1" value="0" inputmode="numeric"></label>
@@ -159,10 +194,14 @@
       </div>
     </section>
     <section id="results" class="results" aria-label="Resultado de la sesión" hidden>
-      <div class="section-heading"><h2>Resultado de la sesión</h2><label class="time-basis">Calcular por<select id="time-basis"><option value="active">Tiempo activo</option><option value="elapsed">Tiempo total, con pausas</option></select></label></div>
+      <div class="section-heading"><h2>Resultado de la sesión</h2><label class="time-basis">Calcular por<select id="time-basis"><option value="active">Tiempo activo</option><option value="elapsed">Ganancia activa / tiempo total</option></select></label></div>
       <div class="metrics">
         <article><h3>EXP ganada</h3><p id="result-exp"></p></article><article><h3>EXP / hora</h3><p id="result-exp-rate"></p></article><article><h3>Mesos netos</h3><p id="result-mesos"></p></article><article><h3>Mesos / hora</h3><p id="result-mesos-rate"></p></article>
       </div><p id="result-duration" class="form-hint"></p>
+      <details id="result-pauses" open hidden>
+        <summary>Actividad durante las pausas</summary>
+        <div id="pause-breakdown"></div>
+      </details>
       <details id="result-profile" hidden><summary>Perfil usado en esta sesión</summary><dl id="result-profile-values"></dl></details>
     </section>
     <section class="history" aria-labelledby="history-heading">
@@ -176,7 +215,43 @@
       <header>
         <span id="state" role="status"></span>
         <span id="clock" aria-label="Tiempo activo"></span>
+        <div class="transport" id="overlay-live" role="group" aria-label="Control de sesión">
+          <button id="overlay-pause" type="button" aria-label="Pausar" title="Pausar">
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path class="pause" d="M4 3h4v14H4zm8 0h4v14h-4z"/>
+              <path class="play" d="M5 2l13 8L5 18z"/>
+              <path class="cancel" d="M5 3l5 5 5-5 2 2-5 5 5 5-2 2-5-5-5 5-2-2 5-5-5-5z"/>
+            </svg>
+          </button>
+          <button id="overlay-stop" type="button" aria-label="Finalizar sesión" title="Finalizar sesión">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3" width="14" height="14" rx="2"/></svg>
+          </button>
+        </div>
+        <div class="transport" id="overlay-finish" role="group" aria-label="Revisar sesión" hidden>
+          <button id="overlay-save" type="button" aria-label="Guardar sesión" title="Guardar sesión" disabled>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 2h11l4 4v12H2V2zm3 0v6h8V2M6 18v-6h8v6"/></svg>
+          </button>
+          <button id="overlay-back" type="button" aria-label="Volver a la sesión en pausa" title="Volver a la sesión en pausa">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 3-6 6 6 6M2 9h9q7 0 7 8"/></svg>
+          </button>
+          <button id="overlay-discard" type="button" aria-label="Descartar sesión" title="Descartar sesión">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 5h16M7 5V2h6v3M4 5l1 13h10l1-13M8 9v5m4-5v5"/></svg>
+          </button>
+        </div>
       </header>
+      <section id="finish-review" hidden>
+        <div id="finish-prompt" role="status"></div>
+        <div id="finish-values"></div>
+        <div id="confirm-discard" hidden>
+          ¿Descartar sin guardar?
+          <button type="button" id="discard-yes">Descartar</button>
+          <button type="button" id="discard-no">Cancelar</button>
+        </div>
+      </section>
+      <div id="pause-notice" role="status" hidden></div>
+      <section id="overlay-entry" hidden>
+        <button id="overlay-skip" type="button" title="Solo si la EXP y los mesos siguen iguales">Reanudar sin cambios</button>
+      </section>
       <dl>
         <div>
           <dt><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m1 12 5-5 3 3 6-7m-5 0h5v5"/></svg>EXP/h</dt>
@@ -230,6 +305,6 @@
       <button id="ocr-apply" type="submit" disabled>Aplicar datos revisados</button>
     </form>
   </dialog>
-  <footer><span>MSproject tracker · v0.10.2 · Proyecto de fans independiente</span><span>Catálogo de mapas de <a href="https://osmsdataexplorer.com/">OSMS Data Explorer (@ohmi)</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></span></footer>
+  <footer><span>MSproject tracker · v0.11.0 · Proyecto de fans independiente</span><span>Catálogo de mapas de <a href="https://osmsdataexplorer.com/">OSMS Data Explorer (@ohmi)</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></span></footer>
 </body>
 </html>
