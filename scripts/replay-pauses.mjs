@@ -65,7 +65,7 @@ export async function replayPause({ evaluate, draw, click, mode, waitFor, field,
     await action('pause');
     await wait(last + '?.before.exp === 85921', 'second pause EXP');
     assert.equal(await evaluate(last + '.before.mesos == null'), true);
-    assert.match(await evaluate(selector('capture-mesos-state') + '.textContent'), /Verificando/);
+    assert.match(await evaluate(selector('capture-mesos-state') + '.textContent'), /Saldo inusual/);
     await draw({ ...mode, expGain: true });
     if (overlay) await action('skip');
     else await click('skip-pause');

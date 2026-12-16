@@ -1,4 +1,4 @@
-import { startPause, closePause, openPause, pauseTotals, summarizePauses } from './pauses.js?v=0.11.1';
+import { startPause, closePause, openPause, resuming, pauseTotals, summarizePauses } from './pauses.js?v=0.11.1';
 import { profileClass, validClass } from './jobs.js?v=0.11.1';
 import { experienceToNext, knownExperienceBetween, canKeepLevel } from './experience.js?v=0.11.1';
 
@@ -134,10 +134,16 @@ export function recordScreenProgress(previous, values, session, capturedAt, vide
     (value < baseline || (session.status === 'paused' && value !== baseline));
   const recent = pendingWallet && pendingWallet.resumedAt === session.resumedAt &&
     capturedAt - pendingWallet.at <= 10000;
-  if (needsConfirmation && !(recent && pendingWallet.value === value &&
-      capturedAt > pendingWallet.at && videoTime !== pendingWallet.videoTime)) {
+  // A persistent false crop can repeat the same tiny number. Never
+  // automatically lock a new loss at pause entry if it would make the
+  // active net negative. Keep looking and allow an explicit manual amount.
+  const pause = session.status === 'paused' && openPause(session);
+  const review = needsConfirmation && pause && !resuming(pause) && value < baseline &&
+    value < session.initialMesos + (pauseTotals(session).mesos ?? 0);
+  if (needsConfirmation && (review || !(recent && pendingWallet.value === value &&
+      capturedAt > pendingWallet.at && videoTime !== pendingWallet.videoTime))) {
     const next = recordLiveProgress(confirmed, { ...values, mesos: undefined }, session, capturedAt);
-    next.pendingWallet = { value, at: capturedAt, resumedAt: session.resumedAt, videoTime };
+    next.pendingWallet = { value, at: capturedAt, resumedAt: session.resumedAt, videoTime, review: !!review };
     return next;
   }
   const next = recordLiveProgress(confirmed, values, session, capturedAt);

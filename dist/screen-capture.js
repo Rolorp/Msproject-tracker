@@ -103,7 +103,8 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
       : 'Número de EXP pendiente · comprueba la barra o pulsa Marcar zonas';
     const checkingPause = diagnosis?.pendingBoundary && diagnosis.pendingBoundary === boundaryKey(getSession());
     const confirming = tracking && (live.pendingWallet || checkingPause);
-    const mesosText = checkingPause ? 'Verificando el saldo de la pausa · mantén abierto el inventario'
+    const mesosText = checkingPause && diagnosis.reviewWallet ? 'Saldo inusual · abre el inventario o completa los mesos a mano'
+      : checkingPause ? 'Verificando el saldo de la pausa · mantén abierto el inventario'
       : confirming ? 'Verificando un saldo menor con otra lectura' : diagnosis?.inventory === 'read'
       ? `Saldo leído hace ${age(balanceAt)} s`
       : diagnosis?.inventory === 'pending' ? (connection?.reading && !diagnosis?.interrupted
@@ -461,7 +462,7 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
                 }
               }
               refresh();
-            }, { balanceOnly, recoverHud: !!session?.pauses?.length,
+            }, { balanceOnly, requireWallet: !!key, recoverHud: !!session?.pauses?.length,
               scanInventoryLabels: key ? current.boundaryAttempts % 4 === 0 : balanceOnly ? current.finalBalanceAttempts % 3 === 0 : forReview || force, readMap,
               lastProgress: (phase === 'running' || key) && !liveBeforeFrame.pendingLevel
                 ? liveBeforeFrame.exp ?? { value: session.initialExp, level: session.initialLevel } : undefined,
@@ -501,7 +502,7 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
           result.level = progress.exp.level;
         }
         diagnosis = progress.pendingWallet
-          ? { ...values, capturedAt, inventory: 'pending', mesos: undefined, pendingBoundary: key }
+          ? { ...values, capturedAt, inventory: 'pending', mesos: undefined, pendingBoundary: key, reviewWallet: progress.pendingWallet.review }
           : { ...values, capturedAt };
         if (result.exp != null || result.mesos != null) await onBoundary(key, result, capturedAt);
         return;

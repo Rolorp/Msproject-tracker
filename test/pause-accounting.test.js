@@ -289,3 +289,18 @@ test('confirmed break changes in either direction and a zero wallet remain valid
     assert.equal(result.netMesos, 10004);
   }
 });
+
+test('repeating a stray digit cannot create a negative net at pause entry', () => {
+  const opening = pauseSession(start(), 10 * minute);
+  let live = {};
+  for (const [i, mesos] of [8, 8, 8].entries()) {
+    live = recordScreenProgress(live, { ...before, mesos }, opening, 600010 + i * 700, i);
+    assert.equal(live.pendingWallet.review, true);
+    assert.equal(live.mesos, undefined);
+  }
+  assert.equal(openPause(setBoundary(opening, { mesos: 8 }, 602000, 'manual')).before.mesos, 8);
+  const retry = recordScreenProgress(live, before, opening, 603000, 4);
+  const accepted = recordScreenProgress(retry, before, opening, 604000, 5);
+  assert.equal(accepted.mesos.value, before.mesos);
+  assert.equal(accepted.pendingWallet, undefined);
+});
