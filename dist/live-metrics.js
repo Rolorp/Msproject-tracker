@@ -1,4 +1,4 @@
-import { pauseTotals } from './pauses.js?v=0.11.1';
+import { pauseTotals, hasEstimatedPause } from './pauses.js?v=0.11.1';
 import { activeMilliseconds } from './session.js?v=0.11.1';
 import { estimateNextLevel } from './experience.js?v=0.11.1';
 import { CLASSIC_WORLD_LEVEL_CAP } from './classic-world-exp.js?v=0.11.1';
@@ -47,8 +47,10 @@ export function liveMetrics(session, { live = {}, earnings, pickedUp, connected 
   const gained = excluded.mesos == null ? null : raw - excluded.mesos;
   // Moving the inventory can invalidate the previous box while the new
   // balance is being read. Label the source of the amount, not the box.
-  const verified = gained != null && (!!earnings?.verified || (!!mesos && raw === mesos.value - session.initialMesos
+  const estimatedBreak = hasEstimatedPause(session, 'mesos');
+  const walletVerified = !live.walletUncertain && !live.pendingWallet && (!!earnings?.verified || (!!mesos && raw === mesos.value - session.initialMesos
     && (pickedUp?.lastPickupAt ?? 0) <= mesos.capturedAt));
+  const verified = gained != null && !estimatedBreak && walletVerified;
   const lastMesos = Math.max(mesos?.capturedAt ?? 0, verified ? 0 : pickedUp?.lastPickupAt ?? 0);
   const age = time => time ? Math.max(0, Math.floor((now - time) / 1000)) : null;
   const paused = session.status === 'paused';
@@ -68,6 +70,7 @@ export function liveMetrics(session, { live = {}, earnings, pickedUp, connected 
     level, projection, goal, remaining,
     progress: estimate ? value / (value + estimate.remainingExp) : null,
     expRate: rate == null ? null : FORMAT.format(rate), expAge: age(exp?.capturedAt),
+    wallet: session.initialMesos + raw, walletVerified, estimatedBreak, estimatedExp: hasEstimatedPause(session, 'exp'),
     gained: gained == null ? 'Pendiente' : FORMAT.format(gained), verified, mesosAge: age(lastMesos),
     mesosRate: gained == null || warmupSeconds || (!lastMesos && !pickedUp?.lastFrameAt) ? null
       : RATE_FORMAT.format(gained / (activeMs / 3_600_000))

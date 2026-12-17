@@ -22,6 +22,7 @@ export async function replayPause({ evaluate, draw, click, mode, waitFor, field,
   }
   await wait('!' + selector('screen-read') + '.disabled', 'running frame finished');
   const delayed = mode.width === 2560;
+  const estimated = delayed && mode.windowed;
   if (delayed) {
     await draw({ ...mode });
     await new Promise(resolve => setTimeout(resolve, 300));
@@ -33,12 +34,20 @@ export async function replayPause({ evaluate, draw, click, mode, waitFor, field,
   if (delayed) {
     await wait(last + '?.before.exp === 82689', 'opening EXP without inventory');
     assert.match(await evaluate(prompt), /Abre el inventario ahora/);
-    await evaluate('Date.now = () => window.originalNow() + 125000');
-    await draw({ ...mode, walletX: 532, amount: '267,790' });
+    if (estimated) {
+      // The first visible inventory is already post-purchase. It must never
+      // replace the frozen estimate, even if the opening timer was throttled.
+      await evaluate('Date.now = () => window.originalNow() + 135000');
+      await draw({ ...mode, walletX: 532, amount: '175,529' });
+    } else {
+      await evaluate('Date.now = () => window.originalNow() + 125000');
+      await draw({ ...mode, walletX: 532, amount: '267,790' });
+    }
   }
   await wait(last + '?.before.mesos === 267790 && ' + last + '?.before.exp === 82689', 'opening checkpoint');
-  assert.equal(await evaluate(prompt), '✓ Datos validados');
-  if (overlay) assert.equal(await evaluate(field('pause-notice')), '✓ Datos validados');
+  const expectedPrompt = estimated ? /Inicio de pausa estimado/ : /✓ Datos validados/;
+  assert.match(await evaluate(prompt), expectedPrompt);
+  if (overlay) assert.match(await evaluate(field('pause-notice')), expectedPrompt);
   const sessionId = await evaluate(current + '.id');
   const frozen = await evaluate(current + '.activeMs');
   await draw({ ...mode, expGain: true, notices: ['You have gained mesos (+4)'] });
@@ -58,11 +67,27 @@ export async function replayPause({ evaluate, draw, click, mode, waitFor, field,
     assert.equal(await evaluate(field('exp')), '0');
   }
   if (delayed) {
+    // A single low frame at the next pause must not become the
+    // checkpoint for the no-change shortcut, even after a real purchase.
+    await draw({ ...mode, walletX: 650, expGain: true, amount: '165,529' });
+    await new Promise(resolve => setTimeout(resolve, 300));
+    await action('pause');
+    await wait(last + '?.before.exp === 85921', 'second pause EXP');
+    assert.equal(await evaluate(last + '.before.mesos == null'), true);
+    assert.match(await evaluate(selector('capture-mesos-state') + '.textContent'), /Saldo inusual/);
+    await draw({ ...mode, expGain: true });
+    if (overlay) await action('skip');
+    else await click('skip-pause');
+    await wait(current + '?.status === "running"', 'unchanged resume with inventory closed');
+    assert.equal(await evaluate(selector('screen-pickups') + '.textContent'), '0 · 0 mesos/h');
+    if (overlay) assert.equal(await evaluate(field('mesos')), '0');
+    await wait('!' + selector('screen-read') + '.disabled', 'resumed without a new wallet');
+
     // One bad balance must not replace the new baseline, even if the same
     // OCR frame emits multiple partial results before the retry.
     await draw({ ...mode, walletX: 650, expGain: true, amount: '165,529' });
-    await new Promise(resolve => setTimeout(resolve, 300));
-    await click('screen-read');
+    // The closed inventory was just reopened. Let the edge-triggered
+    // scan run instead of submitting a second, matching low frame.
     await wait(selector('capture-mesos-state') + '.textContent.includes("Verificando")', 'low balance held for review');
     assert.equal(await evaluate(selector('screen-pickups') + '.textContent'), '0 · 0 mesos/h');
     if (overlay) assert.equal(await evaluate(field('mesos')), '0');
@@ -80,7 +105,7 @@ export async function replayPause({ evaluate, draw, click, mode, waitFor, field,
   // hidden until the asynchronous stop transition resets it for this run.
   await wait(current + '?.status === "finishing" && !' + form + '.hidden', 'current finish form visible');
   await wait(form + '.elements.mesos.value === "175533" && ' + form + '.elements.exp.value === "85921"', 'finish form');
-  assert.equal(await evaluate('document.querySelectorAll(".pause-delta[data-confirmed=true] input:disabled").length'), 2);
+  assert.equal(await evaluate('document.querySelectorAll(".pause-delta[data-confirmed=true] input:disabled").length'), delayed ? 4 : 2);
   assert.equal(await evaluate('document.querySelectorAll(".pause-delta strong")[1].textContent'), '-92.261');
   if (overlay) {
     await wait(field('finish-prompt') + '?.includes("listos")', 'final review in overlay');
@@ -93,8 +118,10 @@ export async function replayPause({ evaluate, draw, click, mode, waitFor, field,
   const result = await evaluate(state + '.history[0]');
   assert.equal(result.id, sessionId);
   assert.equal(result.netMesos, 4);
+  assert.equal(result.pauses[0].before.evidence.mesos.source, estimated ? 'estimate' : 'screen');
   const breakdown = await evaluate(selector('pause-breakdown') + '.textContent');
   assert.match(breakdown, /Pausa total.*Tiempo pausado.*Variación de EXP.*Variación de mesos-92.261.*Pausa 1/);
+  if (estimated) assert.match(breakdown, /Estimación al pausar · Mesos/);
   assert.doesNotMatch(breakdown, /Inicio de pausa|Fin de pausa/);
   assert.equal(result.expGained, 0);
   assert.equal(result.pauseTotals.mesos, -92261);

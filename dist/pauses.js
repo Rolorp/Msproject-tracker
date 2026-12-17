@@ -19,6 +19,34 @@ export function boundaryPoint(pause) {
   return resuming(pause) ? pause.after : pause.before;
 }
 
+// Only fill gaps. Never split the EXP pair or treat an estimate as OCR evidence.
+export const OPENING_WINDOW_MS = 10000;
+
+export function estimatedField(item, key) {
+  const evidence = item.before?.evidence;
+  return evidence?.[key]?.source === 'estimate' ||
+    (key === 'exp' && evidence?.level?.source === 'estimate');
+}
+
+export function hasEstimatedPause(session, key) {
+  return !!session.pauses?.some(item => item.endedAt != null && !item.unchanged &&
+    (key ? estimatedField(item, key) : estimatedField(item, 'mesos') || estimatedField(item, 'exp')));
+}
+
+export function resolveOpening(session) {
+  const pause = openPause(session);
+  if (!pause?.estimate || pause.late || complete(pause.before)) return session;
+  const { before, estimate } = pause;
+  const values = {};
+  if (before.mesos == null && estimate.mesos != null) values.mesos = estimate.mesos;
+  if (before.level == null && before.exp == null && estimate.exp != null) {
+    values.exp = estimate.exp;
+    values.level = estimate.level;
+  }
+  if (!Object.keys(values).length) return session;
+  return replacePause(session, { ...pause, before: addFields(before, values, pause.startedAt, 'estimate') });
+}
+
 export function pausePrompt(session) {
   const pause = openPause(session);
   if (!pause || session.status !== 'paused') return null;
@@ -27,13 +55,17 @@ export function pausePrompt(session) {
   const balance = point.mesos != null;
   const missing = point.level == null && point.exp == null ? 'Nivel y EXP pendientes'
     : point.level == null ? 'Nivel pendiente' : 'EXP pendiente';
+  const estimate = [estimatedField(pause, 'mesos') && new Intl.NumberFormat('es').format(pause.before.mesos) + ' mesos',
+    estimatedField(pause, 'exp') && 'EXP'].filter(Boolean).join(' y ');
   const text = pause.late ? '⚠ Confirma los datos iniciales de la pausa en el tracker'
+    : estimate ? '⚠ Inicio de pausa estimado · ' + estimate +
+      (resuming(pause) ? ' · ' + (balance ? missing : 'Abre el inventario para reanudar') : ' · Puedes corregirlo en Completar datos')
     : ready ? '✓ Datos validados'
     : complete(point) ? '⚠ Faltan datos del inicio de la pausa'
     : balance ? '✓ Saldo validado · ' + missing
     : resuming(pause) ? '⚠ Abre el inventario para reanudar'
     : '⚠ Abre el inventario ahora para confirmar los datos de la pausa';
-  return { text, valid: ready && !pause.late };
+  return { text, valid: ready && !pause.late && !estimate };
 }
 
 function addFields(point, values, at, source) {
@@ -42,7 +74,8 @@ function addFields(point, values, at, source) {
     if (values[key] == null || values[key] === '') continue;
     const value = Number(values[key]);
     if (!Number.isSafeInteger(value) || value < (key === 'level' ? 1 : 0)) throw new Error('Revisa los valores de la pausa.');
-    if (point[key] === value && point.evidence?.[key]) continue;
+    if (point[key] === value && point.evidence?.[key] &&
+        !(source === 'manual' && point.evidence[key].source === 'estimate')) continue;
     next[key] = value;
     next.evidence[key] = { at, source };
   }
@@ -64,6 +97,7 @@ function replacePause(session, item) {
 }
 
 export function requestResume(session, now) {
+  session = resolveOpening(session);
   const pause = openPause(session);
   if (!pause || session.status !== 'paused' || pause.late) throw new Error('Revisa los datos de la pausa.');
   return replacePause(session, { ...pause, attempt: pause.attempt + 1, requestedAt: now, after: {} });
@@ -83,6 +117,10 @@ export function canSkip(pause) {
 // takes time. Only an explicit edit can replace it. Older drafts can still
 // contain an unconfirmed "late" reading that needs review on restore.
 export function setBoundary(session, values, at, source = 'manual') {
+  const opening = openPause(session);
+  if (source === 'screen' && opening && !resuming(opening) && at - opening.startedAt >= OPENING_WINDOW_MS) {
+    session = resolveOpening(session);
+  }
   const pause = openPause(session);
   if (!pause || session.status !== 'paused') throw new Error('La pausa ya terminó.');
   const returning = resuming(pause);
@@ -101,6 +139,7 @@ export function setBoundary(session, values, at, source = 'manual') {
 }
 
 export function closePause(session, now, values = {}, mode = 'confirmed', source = 'manual') {
+  session = resolveOpening(session);
   const pause = openPause(session);
   if (!pause) throw new Error('No hay una pausa abierta.');
   const unchanged = mode === 'unchanged';

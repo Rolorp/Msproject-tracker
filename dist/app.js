@@ -1,3 +1,4 @@
+import { hasEstimatedPause } from './pauses.js?v=0.11.1';
 import { setupPauseView, readPauseNotes, preparePauseAdjustments, refreshPauseAdjustments, renderPauseResults } from './pause-view.js?v=0.11.1';
 import { createSession, activeMilliseconds, returnToPause, stopSession, finishSession, fillSessionDetails, sameCharacterName, matchesCapture, MAX_LEVELS_PER_SESSION } from './session.js?v=0.11.1';
 import { experienceToNext } from './experience.js?v=0.11.1';
@@ -314,7 +315,8 @@ function renderResults() {
   $('result-exp-rate').textContent = formatMetric(elapsed ? result.elapsedExpPerHour : result.expPerHour);
   $('result-mesos').textContent = formatMetric(result.netMesos);
   $('result-mesos-rate').textContent = formatMetric(elapsed ? result.elapsedMesosPerHour : result.mesosPerHour);
-  $('result-duration').textContent = `${dateFormat.format(result.startedAt)} · Tiempo activo ${formatDuration(result.activeMs)} · Tiempo total ${formatDuration(result.elapsedMs)}`;
+  $('result-duration').textContent = `${dateFormat.format(result.startedAt)} · Tiempo activo ${formatDuration(result.activeMs)} · Tiempo total ${formatDuration(result.elapsedMs)}` +
+    (hasEstimatedPause(result) ? ' · Resultado estimado por datos de pausa' : '');
   renderPauseResults(result);
   renderProfileSnapshot(result.characterSnapshot);
 }
@@ -334,7 +336,7 @@ function renderHistory() {
       row.append(cell);
     }
     const character = document.createElement('small');
-    character.textContent = sessionCharacter(session);
+    character.textContent = sessionCharacter(session) + (hasEstimatedPause(session) ? ' · Pausa estimada' : '');
     row.cells[0].append(character);
     const actionCell = document.createElement('td');
     const action = document.createElement('button');
@@ -535,7 +537,7 @@ $('export').addEventListener('click', () => {
     csvText(session.profileId), csvText(JSON.stringify(session.characterSnapshot ?? null)), csvText(session.job), csvText(session.specialization),
     session.pauses?.length, session.pauseTotals && session.pauseTotals.ms / 1000, session.pauseTotals?.exp, session.pauseTotals?.mesos,
     session.rawExp, session.rawMesos, !session.pauseTotals ? 'sin_registro'
-      : session.pauseTotals.exp == null || session.pauseTotals.mesos == null ? 'pendiente' : 'completo',
+      : session.pauseTotals.exp == null || session.pauseTotals.mesos == null ? 'pendiente' : hasEstimatedPause(session) ? 'estimado' : 'completo',
     csvText(session.pauses && JSON.stringify(session.pauses))
   ].join(','));
   const blob = new Blob(['\uFEFF', headers.join(','), '\r\n', rows.join('\r\n')], { type: 'text/csv;charset=utf-8' });
@@ -581,9 +583,12 @@ const startForm = $('start-form');
 startForm.elements.job.append(...Object.keys(JOBS).map(job => new Option(job, job)));
 startForm.elements.job.addEventListener('input', () => updateSpecializations(startForm.elements.specialization.value, startForm));
 setupImageImport(applyScreenValues);
-const pauseView = setupPauseView(() => state.current, updateState);
+const pauseView = setupPauseView(() => state.current, updateState, session => screenCapture.pauseEstimate?.(session));
 const updateOverlay = setupSessionOverlay(pauseView.attachOverlay);
-const screenCapture = setupScreenCapture(() => state.current, applyScreenValues, metrics => updateOverlay(metrics, state.current), pauseView.onRead);
+const screenCapture = setupScreenCapture(() => state.current, applyScreenValues, metrics => {
+  pauseView.checking(metrics?.checkingPause);
+  updateOverlay(metrics, state.current);
+}, pauseView.onRead);
 $('profile-form').elements.job.addEventListener('input', () => updateSpecializations($('profile-form').elements.specialization.value));
 render();
 setInterval(updateClock, 250);

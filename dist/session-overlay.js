@@ -72,12 +72,12 @@ function mount(doc, attachControls) {
     set('clock', metrics.time);
     if (metrics.finishing) return renderFinish();
     set('exp', metrics.expRate ?? '—');
-    set('exp-age', expAge == null ? 'EXP inicial' : expAge ? `Hace ${age(expAge)}` : 'Ahora');
+    set('exp-age', metrics.estimatedExp ? 'Pausa estimada' : expAge == null ? 'EXP inicial' : expAge ? `Hace ${age(expAge)}` : 'Ahora');
     set('mesos', metrics.mesosRate ?? '—');
-    const source = verified ? 'Inventario' : 'Estimado';
+    const source = metrics.estimatedBreak ? 'Pausa estimada' : verified ? 'Inventario' : 'Estimado';
     set('source', mesosAge == null ? (metrics.mesosRate == null ? 'Sin lectura' : 'Sin avisos')
       : `${source} · ${mesosAge ? 'hace ' + age(mesosAge) : 'ahora'}`);
-    field('source').title = mesosAge == null ? '' : verified ? 'Confirmado por inventario' : 'Estimado por avisos de recogida';
+    field('source').title = metrics.estimatedBreak ? 'Saldo inicial de pausa estimado' : mesosAge == null ? '' : verified ? 'Confirmado por inventario' : 'Estimado por avisos de recogida';
     set('level', `Nv. ${metrics.level}` + (progress == null ? '' : ` · ${PERCENT.format(progress)}`));
     const goal = expAge == null && metrics.remaining ? metrics.remaining : metrics.goal;
     set('goal', warmupSeconds ? `Calculando · ${warmupSeconds} s` : goal ?? 'Sin proyección');
