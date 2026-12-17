@@ -20,6 +20,10 @@ Start with the [resume checklist](AGENTS.md) and [review policy](PROJECT_GOVERNA
 4. Review the diff, test results and outstanding risks with the owner before merging. For changes that still need production verification, use a reference such as `Refs #8` instead of automatic closure. Record the commit and remaining checks on the issue.
 5. After release, confirm the served behavior and record the version before closing user-facing work. Review [growth triggers](PROJECT_GOVERNANCE.md#review-triggers) and the latest governance run. Research ends with a documented decision, even if no implementation follows.
 
+### Name test downloads
+
+Use `MSproject-tracker-PR<number>-v<revision>.zip` for player test builds. Start at v1 for each pull request and increment for each changed build shared with testers. Count an earlier hash-named download as v1. Keep published filenames immutable. Include the full source commit in `REVISION.txt` inside the ZIP and record the revision and commit on the PR. These numbers are independent of release versions and Git tags.
+
 ## Publish and back up a release
 
 Owner approval to merge a player-facing feature or fix also authorizes the release and backup in the same task unless the owner specifies otherwise. Apply this rule once per approved change or batch. Documentation, governance and release preparation merges do not trigger another release.

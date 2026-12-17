@@ -22,6 +22,7 @@ export async function replayPause({ evaluate, draw, click, mode, waitFor, field,
   }
   await wait('!' + selector('screen-read') + '.disabled', 'running frame finished');
   const delayed = mode.width === 2560;
+  const estimated = delayed && mode.windowed;
   if (delayed) {
     await draw({ ...mode });
     await new Promise(resolve => setTimeout(resolve, 300));
@@ -33,12 +34,20 @@ export async function replayPause({ evaluate, draw, click, mode, waitFor, field,
   if (delayed) {
     await wait(last + '?.before.exp === 82689', 'opening EXP without inventory');
     assert.match(await evaluate(prompt), /Abre el inventario ahora/);
-    await evaluate('Date.now = () => window.originalNow() + 125000');
-    await draw({ ...mode, walletX: 532, amount: '267,790' });
+    if (estimated) {
+      // The first visible inventory is already post-purchase. It must never
+      // replace the frozen estimate, even if the opening timer was throttled.
+      await evaluate('Date.now = () => window.originalNow() + 135000');
+      await draw({ ...mode, walletX: 532, amount: '175,529' });
+    } else {
+      await evaluate('Date.now = () => window.originalNow() + 125000');
+      await draw({ ...mode, walletX: 532, amount: '267,790' });
+    }
   }
   await wait(last + '?.before.mesos === 267790 && ' + last + '?.before.exp === 82689', 'opening checkpoint');
-  assert.equal(await evaluate(prompt), '✓ Datos validados');
-  if (overlay) assert.equal(await evaluate(field('pause-notice')), '✓ Datos validados');
+  const expectedPrompt = estimated ? /Inicio de pausa estimado/ : /✓ Datos validados/;
+  assert.match(await evaluate(prompt), expectedPrompt);
+  if (overlay) assert.match(await evaluate(field('pause-notice')), expectedPrompt);
   const sessionId = await evaluate(current + '.id');
   const frozen = await evaluate(current + '.activeMs');
   await draw({ ...mode, expGain: true, notices: ['You have gained mesos (+4)'] });
@@ -109,8 +118,10 @@ export async function replayPause({ evaluate, draw, click, mode, waitFor, field,
   const result = await evaluate(state + '.history[0]');
   assert.equal(result.id, sessionId);
   assert.equal(result.netMesos, 4);
+  assert.equal(result.pauses[0].before.evidence.mesos.source, estimated ? 'estimate' : 'screen');
   const breakdown = await evaluate(selector('pause-breakdown') + '.textContent');
   assert.match(breakdown, /Pausa total.*Tiempo pausado.*Variación de EXP.*Variación de mesos-92.261.*Pausa 1/);
+  if (estimated) assert.match(breakdown, /Estimación al pausar · Mesos/);
   assert.doesNotMatch(breakdown, /Inicio de pausa|Fin de pausa/);
   assert.equal(result.expGained, 0);
   assert.equal(result.pauseTotals.mesos, -92261);

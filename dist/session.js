@@ -1,4 +1,4 @@
-import { startPause, closePause, openPause, resuming, pauseTotals, summarizePauses } from './pauses.js?v=0.11.1';
+import { startPause, closePause, openPause, resuming, resolveOpening, pauseTotals, summarizePauses } from './pauses.js?v=0.11.1';
 import { profileClass, validClass } from './jobs.js?v=0.11.1';
 import { experienceToNext, knownExperienceBetween, canKeepLevel } from './experience.js?v=0.11.1';
 
@@ -121,34 +121,37 @@ export function recordLiveProgress(previous, values, session, capturedAt) {
   return next;
 }
 
-// A single low OCR result can reverse the displayed rate until the next scan.
-// Compare to the last actual wallet (including the resume boundary), never to
-// pickup estimates. Partial callbacks for a frame share its original state.
-export function recordScreenProgress(previous, values, session, capturedAt, videoTime) {
-  const { pendingWallet, ...confirmed } = previous;
+// Compare each frame to the same pre-frame snapshot, including partial callbacks.
+// The allowance covers unobserved pickups. It never credits them as income.
+export function recordScreenProgress(previous, values, session, capturedAt, videoTime, estimate) {
+  const { pendingWallet, walletUncertain, ...confirmed } = previous;
   const value = values.mesos;
-  // Either end of a break becomes a fixed checkpoint. A single high
-  // reading there can distort every subsequent rate just like a low one.
   const baseline = previous.mesos?.value ?? session.initialMesos;
-  const needsConfirmation = Number.isSafeInteger(value) && value >= 0 &&
-    (value < baseline || (session.status === 'paused' && value !== baseline));
+  const pause = session.status === 'paused' && openPause(session);
   const recent = pendingWallet && pendingWallet.resumedAt === session.resumedAt &&
     capturedAt - pendingWallet.at <= 10000;
-  // A persistent false crop can repeat the same tiny number. Never
-  // automatically lock a new loss at pause entry if it would make the
-  // active net negative. Keep looking and allow an explicit manual amount.
-  const pause = session.status === 'paused' && openPause(session);
-  const review = needsConfirmation && pause && !resuming(pause) && value < baseline &&
-    value < session.initialMesos + (pauseTotals(session).mesos ?? 0);
-  if (needsConfirmation && (review || !(recent && pendingWallet.value === value &&
-      capturedAt > pendingWallet.at && videoTime !== pendingWallet.videoTime))) {
-    const next = recordLiveProgress(confirmed, { ...values, mesos: undefined }, session, capturedAt);
-    next.pendingWallet = { value, at: capturedAt, resumedAt: session.resumedAt, videoTime, review: !!review };
+  if (!Number.isSafeInteger(value) || value < 0) {
+    const next = recordLiveProgress(confirmed, values, session, capturedAt);
+    if (recent && values.inventory !== 'missing') next.pendingWallet = pendingWallet;
+    if (walletUncertain || values.inventory === 'unreadable') next.walletUncertain = true;
     return next;
   }
-  const next = recordLiveProgress(confirmed, values, session, capturedAt);
-  if (recent && value == null && values.inventory !== 'missing') next.pendingWallet = pendingWallet;
-  return next;
+  const expected = estimate ?? pause?.estimate?.mesos ?? baseline;
+  const age = Math.max(0, capturedAt - (previous.mesos?.capturedAt ?? session.resumedAt ?? session.startedAt));
+  const tolerance = Math.max(1500, Math.min(10000, age / 20), Math.abs(expected - baseline) / 2);
+  const changed = value !== baseline;
+  const review = changed && !resuming(pause) && (
+    value < session.initialMesos + (pauseTotals(session).mesos ?? 0) ||
+    Math.abs(value - expected) > tolerance && (estimate != null || pause?.estimate != null));
+  const repeated = recent && pendingWallet.value === value &&
+    capturedAt > pendingWallet.at && videoTime !== pendingWallet.videoTime;
+  if (review || (changed && (pause || value < baseline) && !repeated)) {
+    const next = recordLiveProgress(confirmed, { ...values, mesos: undefined }, session, capturedAt);
+    next.walletUncertain = true;
+    next.pendingWallet = { value, at: capturedAt, resumedAt: session.resumedAt, videoTime, review };
+    return next;
+  }
+  return recordLiveProgress(confirmed, values, session, capturedAt);
 }
 
 export function freshFinishReading(reading, endedAt) {
@@ -158,9 +161,11 @@ export function freshFinishReading(reading, endedAt) {
     ? reading : null;
 }
 
-export function pauseSession(session, now, values, source) {
+export function pauseSession(session, now, values, source, estimate) {
   if (session.status !== 'running') throw new Error('La sesión debe estar en curso.');
-  return startPause({ ...session, activeMs: activeMilliseconds(session, now) }, now, values, source);
+  const paused = startPause({ ...session, activeMs: activeMilliseconds(session, now) }, now, values, source);
+  if (estimate) openPause(paused).estimate = estimate;
+  return paused;
 }
 
 export function resumeSession(session, now, values, mode) {
@@ -175,6 +180,7 @@ export function returnToPause(session, values) {
 }
 
 export function stopSession(session, now) {
+  session = resolveOpening(session);
   if (!['running', 'paused'].includes(session.status)) throw new Error('La sesión ya finalizó.');
   return { ...session, activeMs: activeMilliseconds(session, now), resumedAt: null, endedAt: now, status: 'finishing' };
 }

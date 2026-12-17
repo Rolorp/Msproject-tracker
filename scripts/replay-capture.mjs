@@ -499,6 +499,20 @@ async function runSyntheticReplay(evaluate) {
           await waitFor(() => evaluate('!document.getElementById("screen-read").disabled'), 'read with the level covered');
           assert.match(await evaluate('document.getElementById("screen-exp").textContent'), /Nv\. 46 · 85\.?921/);
           if (mode.clippedMap) assert.equal((await read()).map, 'Shallow Passage · Forgotten Entrance III');
+          // Closing a briefly opened inventory with a truncated number must not reset pickups.
+          if (windowed) {
+            await draw({ ...mode, walletX: 650, amount: '17,437', expGain: true });
+            await delay(350);
+            await click('screen-read');
+            await waitFor(() => evaluate('document.getElementById("capture-mesos-state").textContent.includes("Verificando")'),
+              'truncated wallet pending');
+            await delay(1300);
+            await draw({ ...mode, notices: [], expGain: true });
+            await delay(400);
+            assert.equal(await evaluate('document.getElementById("screen-wallet-label").textContent'), 'Saldo estimado');
+            assert.equal(await evaluate('document.getElementById("screen-mesos").textContent'), '174.378');
+            assert.equal(await evaluate('document.getElementById("screen-pickups").textContent'), '8');
+          }
           await draw({ ...mode, walletX: 650, amount: '175,529', expGain: true });
           await delay(250);
           await click('screen-read');
