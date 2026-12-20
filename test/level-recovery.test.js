@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { matchingLevels } from '../dist/experience.js';
-import { hudLevelMatches } from '../dist/ocr-evidence.js';
+import { hudAfterReset, hudLevelMatches } from '../dist/ocr-evidence.js';
 import { parseHudExp } from '../dist/ocr-parser.js';
-import { createSession, finishLevel, finishSession, recordLiveProgress, stopSession, tableLevelReading } from '../dist/session.js';
+import { confirmedProgress, createSession, finishLevel, finishSession, recordLiveProgress, stopSession, tableLevelReading } from '../dist/session.js';
 
 function hud(text, ...other) {
   const sample = parseHudExp(text);
@@ -78,4 +78,74 @@ test('ambiguity can continue a compatible level but cannot explain a reset or ov
   assert.equal(finishLevel(session, live, { ...ambiguous, levelMatches: [] }), undefined);
   assert.equal(finishLevel(session, live, { ...ambiguous, level: 51 }), 51);
   assert.equal(recordLiveProgress({}, ambiguous, session, 5000).exp, undefined);
+});
+
+const high = { level: 50, value: 638744 }; // 90.00% of 709,716
+const zero = parseHudExp('EXP. 0 [0.00%]');
+
+function resetFrame(previous, sample, badge) {
+  return hudAfterReset({ ...sample, level: badge, samples: [sample], expSource: 'hud' }, previous);
+}
+
+test('a 90% to 0% reset proposes one level even if the old badge is still visible', () => {
+  for (const badge of [undefined, 50]) {
+    const reading = resetFrame(high, zero, badge);
+    assert.equal(reading.level, undefined);
+    assert.equal(reading.resetCandidate, 51);
+    assert.equal(reading.exp, 0);
+  }
+  const visible = resetFrame(high, zero, 51);
+  assert.equal(visible.level, 51);
+  assert.equal(visible.resetCandidate, undefined);
+  const stale = hudAfterReset({ level: 50, samples: [parseHudExp('EXP. 3,000 [0.40%]')] }, high);
+  assert.equal(stale.exp, 3000);
+  assert.equal(stale.resetCandidate, 51);
+});
+
+test('accept the reset once, including a small gain during confirmation and an old badge at stop', () => {
+  const session = createSession({ level: 50, exp: 630000, mesos: 100 }, 0, 'reset');
+  const before = recordLiveProgress({}, { level: 50, exp: high.value }, session, 900000);
+  const low = parseHudExp('EXP. 500 [0.07%]');
+  for (const sample of [zero, low]) {
+    const first = resetFrame(confirmedProgress(session, before), zero, 50);
+    const pending = { ...first, levelMatches: [first.resetCandidate] };
+    const { evidence } = tableLevelReading(null, pending, frame);
+    assert.equal(recordLiveProgress(before, pending, session, 901000).exp, before.exp);
+    assert.equal(finishLevel(session, before, pending), undefined);
+    const second = resetFrame(confirmedProgress(session, before), sample);
+    const { level } = tableLevelReading(evidence, { ...second, levelMatches: [second.resetCandidate] }, later);
+    assert.equal(level, 51);
+    const live = recordLiveProgress(before, { ...second, level, levelSource: 'table' }, session, 1800000);
+    const stale = resetFrame(live.exp, sample, 50);
+    assert.equal(stale.resetCandidate, 51);
+    const repeat = recordLiveProgress(live, stale, session, 1800000);
+    assert.equal(repeat.exp.level, 51);
+    assert.equal(resetFrame(repeat.exp, sample).resetCandidate, undefined);
+    const stopped = stopSession(session, 1800000);
+    const finalLevel = finishLevel(stopped, repeat, stale);
+    assert.equal(finalLevel, 51);
+    const saved = finishSession(stopped, { level: finalLevel, exp: sample.exp, mesos: 100 });
+    assert.equal(saved.expGained, 79716 + sample.exp);
+    assert.equal(saved.expPerHour, live.exp.rate);
+  }
+});
+
+test('reset needs a confirmed baseline and exact compatible numbers, including at the cap', () => {
+  for (const baseline of [undefined, { ...high, value: 638704 }, { ...high, value: 709717 }, { level: 100, value: 0 }]) {
+    assert.equal(resetFrame(baseline, zero).resetCandidate, undefined);
+  }
+  for (const text of ['EXP [0.00%]', 'EXP 0', 'EXP 0 [0.1%]', 'EXP 710 [0.10%]', 'EXP 7,561 [1.01%]']) {
+    assert.equal(resetFrame(high, parseHudExp(text)).resetCandidate, undefined);
+  }
+  assert.equal(hudAfterReset({ ...zero, samples: [zero, parseHudExp('EXP. 500 [0.07%]')] }, high).resetCandidate, undefined);
+  assert.equal(resetFrame(high, parseHudExp('EXP 7,486 [1.00%]')).resetCandidate, 51);
+  assert.equal(resetFrame({ level: 99, value: 9000000000 }, zero).resetCandidate, 100);
+  assert.equal(resetFrame({ level: 99, value: 9000000000 }, parseHudExp('EXP 500 [0.07%]')).resetCandidate, undefined);
+});
+
+test('a confirmed return from a pause supersedes the initial percentage on reload', () => {
+  const session = createSession({ level: 50, exp: high.value, mesos: 100 }, 0, 'pause');
+  assert.equal(resetFrame(confirmedProgress(session), zero).resetCandidate, 51);
+  session.pauses = [{ before: { level: 50, exp: high.value }, after: { level: 51, exp: 500 } }];
+  assert.equal(resetFrame(confirmedProgress(session), zero).resetCandidate, undefined);
 });

@@ -135,6 +135,8 @@ export function recordLiveProgress(previous, values, session, capturedAt) {
   const excluded = pauseTotals(session).exp;
   next.exp = { value: exp, level, capturedAt, rate: crossed !== undefined && validInitialExp && hours > 0 && excluded != null
     ? (exp - session.initialExp + crossed - excluded) / hours : null };
+  if (values.resetCandidate === level || (previous.exp?.afterReset && level === lastLevel &&
+      values.expPercent <= 1 && values.level == null)) next.exp.afterReset = true;
   return next;
 }
 
@@ -158,14 +160,19 @@ export function recordScreenProgress(previous, values, session, capturedAt, vide
   return next;
 }
 
+// The same confirmed baseline drives both HUD reset detection and final review.
+export function confirmedProgress(session, live = {}) {
+  const pause = session.pauses?.at(-1);
+  const point = pause?.after?.level != null ? pause.after : pause?.before;
+  return live.exp ?? (point?.level != null
+    ? { level: point.level, value: point.exp }
+    : { level: session.initialLevel, value: session.initialExp });
+}
+
 // The live reader only commits a level-up after two frames. Keep that level
 // when stopping, but never combine an unexplained EXP reset with an older level.
 export function finishLevel(session, live = {}, values = {}) {
-  const pause = session.pauses?.at(-1);
-  const point = pause?.after?.level != null ? pause.after : pause?.before;
-  const previous = live.exp ?? (point?.level != null
-    ? { level: point.level, value: point.exp }
-    : { level: session.initialLevel, value: session.initialExp });
+  const previous = confirmedProgress(session, live);
   if (values.level != null) return values.level >= previous.level ? values.level : undefined;
   if (live.pendingLevel) return undefined;
   if (values.exp != null && !canKeepLevel(previous, values.exp, values.expPercent, values.levelMatches)) return undefined;

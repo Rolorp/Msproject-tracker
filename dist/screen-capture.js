@@ -1,7 +1,7 @@
 import { boundaryKey, boundaryPoint, complete, openPause } from './pauses.js?v=0.11.1';
 import { recognizeSessionFrame, isWalletVisible } from './ocr-image.js?v=0.11.1';
 import { createOcrWorker } from './ocr-worker.js?v=0.11.1';
-import { tableLevelReading, freshFinishReading, recordLiveProgress, recordScreenProgress, sameCharacterName, matchesCapture } from './session.js?v=0.11.1';
+import { confirmedProgress, tableLevelReading, freshFinishReading, recordLiveProgress, recordScreenProgress, sameCharacterName, matchesCapture } from './session.js?v=0.11.1';
 import { setupCaptureZones } from './screen-zones.js?v=0.11.1';
 import { liveMetrics, STALE_AFTER } from './live-metrics.js?v=0.11.1';
 import { pickupRegions } from './pickup-log.js?v=0.11.1';
@@ -216,7 +216,9 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
     const finishing = getSession()?.status === 'finishing';
     if (finishing) finalConflict = conflict;
     const messages = [];
-    if (values.levelSource === 'table') messages.push('Nivel verificado con la EXP y el porcentaje en dos fotogramas.');
+    if (values.levelSource === 'table') messages.push(values.resetCandidate
+      ? 'Nivel verificado tras el reinicio de la barra de EXP.'
+      : 'Nivel verificado con la EXP y el porcentaje en dos fotogramas.');
     if (!getSession() && values.level == null && $('start-form').elements.level.value === '') {
       const reason = values.levelMatches?.length > 1 ? 'La EXP coincide con varios niveles.' : 'Nivel pendiente.';
       messages.push(reason + ' Deja visible el nivel o escríbelo manualmente.');
@@ -361,6 +363,7 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
     refresh();
     const capturedAt = Date.now();
     const liveBeforeFrame = live;
+    const levelBaseline = session && confirmedProgress(session, key ? current.boundaryProgress : liveBeforeFrame);
     let timeout;
     let timedOut = false;
     let retry;
@@ -473,8 +476,8 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
               refresh();
             }, { balanceOnly, recoverHud: !!session?.pauses?.length,
               scanInventoryLabels: key ? current.boundaryAttempts % 4 === 0 : balanceOnly ? current.finalBalanceAttempts % 3 === 0 : forReview || force, readMap,
-              lastProgress: (phase === 'running' || key) && !liveBeforeFrame.pendingLevel
-                ? liveBeforeFrame.exp ?? { value: session.initialExp, level: session.initialLevel } : undefined,
+              levelBaseline,
+              lastProgress: (phase === 'running' || key) && !liveBeforeFrame.pendingLevel ? levelBaseline : undefined,
               previousBalanceBox: walletVisible ? hint.box : undefined }),
           deadline
         ]);
@@ -494,7 +497,7 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
         const scope = [session?.id, phase, session?.resumedAt, session?.endedAt, key, canvas.captureResolution].join('/');
         const match = tableLevelReading(current.levelEvidence, values, {
           scope, at: capturedAt, frameNumber,
-          knownLevel: liveBeforeFrame.exp?.level ?? session?.initialLevel
+          knownLevel: levelBaseline?.level
         });
         current.levelEvidence = match.evidence;
         if (match.level != null) values = { ...values, level: match.level, levelSource: 'table' };

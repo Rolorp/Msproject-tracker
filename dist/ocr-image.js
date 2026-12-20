@@ -1,7 +1,7 @@
 import { readBadgeLevel, retryLevel } from './ocr-level.js?v=0.11.1';
 import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryLabelRegions, inventoryFooterRegions, hudGaugeRegions, levelBadges, hudIdentityBox, hudLevelBox, minimapLocationBands, minimapHeaderRegions } from './ocr-panels.js?v=0.11.1';
 import { extractValues, layoutText, OCR_FIELDS, parseHudExp } from './ocr-parser.js?v=0.11.1';
-import { hudLevelMatches, corroboratedHudAmount, extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, selectHudExperience, mergeReadings } from './ocr-evidence.js?v=0.11.1';
+import { hudAfterReset, hudLevelMatches, corroboratedHudAmount, extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, selectHudExperience, mergeReadings } from './ocr-evidence.js?v=0.11.1';
 import { balanceDigits, minimapNumeral, resizePixels, panelPixels, pixelCanvas, trimBalanceBorders } from './ocr-pixels.js?v=0.11.1';
 import { parseClass, parseOcrClass } from './jobs.js?v=0.11.1';
 import { canKeepLevel } from './experience.js?v=0.11.1';
@@ -910,7 +910,7 @@ async function readFrameBalance(worker, source, getAnalysis, cancelled, { marked
 }
 
 export async function recognizeSessionFrame(worker, source, cancelled, readDetails = false, searchInventory = true, zones = {}, onPartial,
-  { balanceOnly = false, recoverHud = false, scanInventoryLabels = true, readMap = readDetails, previousBalanceBox, lastProgress } = {}) {
+  { balanceOnly = false, recoverHud = false, scanInventoryLabels = true, readMap = readDetails, previousBalanceBox, lastProgress, levelBaseline = lastProgress } = {}) {
   let balance = { inventory: 'pending' };
   const checkCached = lastProgress && previousBalanceBox && !zones.mesos && !balanceOnly;
   if (checkCached) {
@@ -941,9 +941,11 @@ export async function recognizeSessionFrame(worker, source, cancelled, readDetai
     // A failed HUD crop should not discard a readable inventory.
   }
   if (cancelled()) return null;
+  hud = hudAfterReset(hud, levelBaseline);
   const progress = { exp: hud.exp, expPercent: hud.exp !== undefined ? hud.expPercent : undefined, expSource: hud.exp !== undefined ? 'hud' : null, expMarked: hud.marked };
-  const matches = hudLevelMatches(hud);
+  const matches = hud.resetCandidate ? [hud.resetCandidate] : hudLevelMatches(hud);
   if (matches) progress.levelMatches = matches;
+  if (hud.resetCandidate) progress.resetCandidate = hud.resetCandidate;
   if (progress.expSource) onPartial?.({ ...balance, ...progress, level: hud.level });
   const lines = [];
   let hudIdentity = {};
@@ -965,7 +967,7 @@ export async function recognizeSessionFrame(worker, source, cancelled, readDetai
   function values() {
     const stats = extractValues(lines.join('\n')).values;
     const parsedJob = job.job || hudIdentity.job || undefined;
-    return { ...progress, ...balance, name: characterName(stats.name) ?? hudIdentity.name, level: hud.level ?? stats.level,
+    return { ...progress, ...balance, name: characterName(stats.name) ?? hudIdentity.name, level: hud.resetCandidate ? undefined : hud.level ?? stats.level,
       job: parsedJob, specialization: job.specialization || (hudIdentity.job === parsedJob ? hudIdentity.specialization : undefined) || undefined,
       map, mapVisible, mapConfirmed };
   }

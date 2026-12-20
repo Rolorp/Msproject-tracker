@@ -19,8 +19,10 @@ export async function replayLevels(path) {
   let count = 0;
   try {
     for (const level of [50, 51, 55]) {
-      const amount = Math.round(experienceToNext(level) * .7618);
-      for (const [gap, dx, ratio] of [[1, .5, .78], [3, 0, .78], [3, .75, .78], [1, 0, .75], [null, .5, .78]]) {
+      const cases = [[1, .5, .78], [3, 0, .78], [3, .75, .78], [1, 0, .75], [null, .5, .78]];
+      if (level === 50) cases.push([1, .5, .78, true], [null, .5, .78, true]);
+      for (const [gap, dx, ratio, reset] of cases) {
+        const amount = reset ? 0 : Math.round(experienceToNext(level) * .7618);
         source.drawImage(hud, 0, 0);
         source.fillStyle = '#24282c';
         source.fillRect(300, 689, 34, 25);
@@ -39,21 +41,22 @@ export async function replayLevels(path) {
         source.fillText('EXP.', 679 + dx, 699, 23);
         source.font = '9px DejaVu Sans';
         let left = 703 + dx;
-        for (const part of [amount.toLocaleString('en-US'), '[', '76.18%', ']']) {
-          source.fillStyle = part.length === 1 ? '#98c644' : '#ffffff';
+        for (const part of [amount.toLocaleString('en-US'), '[', reset ? '0.00%' : '76.18%', ']']) {
+          source.fillStyle = (part === '[' || part === ']') ? '#98c644' : '#ffffff';
           source.fillText(part, left, 699);
           left += source.measureText(part).width;
         }
-        source.fillStyle = '#c2cf20';
+        source.fillStyle = reset ? '#9a9a9a' : '#c2cf20';
         source.fillRect(679, 703, 83, 14);
         output.fillStyle = '#25262a';
         output.fillRect(0, 0, target.width, target.height);
         output.drawImage(base, 86, 113, target.width * ratio, target.height * ratio);
         const frame = output.getImageData(0, 0, target.width, target.height);
-        const result = await recognizeSessionFrame(worker, frame, () => false, false, false);
+        const levelBaseline = reset ? { level, value: 638744 } : undefined;
+        const result = await recognizeSessionFrame(worker, frame, () => false, false, false, {}, null, { levelBaseline });
         count++;
-        const matched = gap != null ? result.level === level
-          : result.level == null && result.levelMatches?.length === 1 && result.levelMatches[0] === level;
+        const matched = !reset && gap != null ? result.level === level
+          : result.level == null && result.levelMatches?.length === 1 && result.levelMatches[0] === (reset ? level + 1 : level);
         if (!matched || result.exp !== amount) {
           failures.push({ level, gap, dx, ratio, amount, readLevel: result.level, matches: result.levelMatches, readExp: result.exp });
         }
