@@ -52,6 +52,7 @@ function mount(doc, attachControls) {
     const prompt = busy() ? 'Guardando…'
       : !error.hidden ? error.textContent
       : mesos.value === '' ? 'Abre el inventario para confirmar los mesos finales o escríbelos en el tracker.'
+      : level.value === '' ? 'Falta confirmar el nivel final. Deja visible el nivel o escríbelo en el tracker.'
       : exp.value === '' ? 'Falta la EXP final. Deja visible la barra o completa el dato en el tracker.'
       : !ready ? 'Revisa los datos pendientes en el tracker.' : '✓ Datos finales listos para guardar';
     set('finish-prompt', prompt);

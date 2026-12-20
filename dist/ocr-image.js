@@ -1,7 +1,8 @@
+import { readBadgeLevel, retryLevel } from './ocr-level.js?v=0.11.1';
 import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryLabelRegions, inventoryFooterRegions, hudGaugeRegions, levelBadges, hudIdentityBox, hudLevelBox, minimapLocationBands, minimapHeaderRegions } from './ocr-panels.js?v=0.11.1';
 import { extractValues, layoutText, OCR_FIELDS, parseHudExp } from './ocr-parser.js?v=0.11.1';
-import { corroboratedHudAmount, extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, selectHudExperience, mergeReadings } from './ocr-evidence.js?v=0.11.1';
-import { balanceDigits, minimapNumeral, resizePixels, panelPixels, trimBalanceBorders } from './ocr-pixels.js?v=0.11.1';
+import { hudAfterReset, hudLevelMatches, corroboratedHudAmount, extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, selectHudExperience, mergeReadings } from './ocr-evidence.js?v=0.11.1';
+import { balanceDigits, minimapNumeral, resizePixels, panelPixels, pixelCanvas, trimBalanceBorders } from './ocr-pixels.js?v=0.11.1';
 import { parseClass, parseOcrClass } from './jobs.js?v=0.11.1';
 import { canKeepLevel } from './experience.js?v=0.11.1';
 import { canonicalMapLabel } from './map-catalog.js?v=0.11.1';
@@ -19,17 +20,6 @@ function imagePixels(image) {
   const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
   canvas.width = canvas.height = 1;
   return pixels;
-}
-
-function pixelCanvas(pixels) {
-  const canvas = document.createElement('canvas');
-  canvas.width = pixels.width;
-  canvas.height = pixels.height;
-  const context = canvas.getContext('2d', { willReadFrequently: true, colorSpace: 'srgb' });
-  const image = context.createImageData(pixels.width, pixels.height);
-  image.data.set(pixels.data);
-  context.putImageData(image, 0, 0);
-  return canvas;
 }
 
 function prepareImage(source) {
@@ -528,26 +518,6 @@ export async function readMinimap(worker, source, cancelled, markedBox) {
   return { ...(fallback.mapConfirmed ? fallback : tentative ?? fallback), mapVisible: mapVisible || fallback.mapVisible };
 }
 
-async function readBadgeLevel(worker, source, expBox, cancelled, search) {
-  const badges = levelBadges(source, expBox, search);
-  if (!badges.length) return undefined;
-  const height = expBox.y1 - expBox.y0;
-  const bounds = {
-    x0: Math.max(0, badges[0].x0 - height * .08),
-    x1: Math.min(source.width, badges.at(-1).x1 + height * .08),
-    y0: Math.max(0, Math.min(...badges.map(badge => badge.y0)) - height * .025),
-    y1: Math.min(source.height, Math.max(...badges.map(badge => badge.y1)) + height * .04)
-  };
-  for (const [mode, binary] of [['7', false], ['13', true]]) {
-    if (cancelled()) return undefined;
-    await worker.setParameters({ tessedit_pageseg_mode: mode, tessedit_char_whitelist: '0123456789' });
-    const { data } = await worker.recognize(panelImage(source, bounds, { invert: true, whiteText: true, binary, threshold: 132 }));
-    const raw = data.text.replace(/\s+/g, '');
-    if (/^[1-9]\d{0,2}$/.test(raw) && raw.length === badges.length && data.confidence >= 40) return Number(raw);
-  }
-  return undefined;
-}
-
 function hudResult({ samples, level, fillPercent }) {
   return selectHudExperience(samples, level, fillPercent);
 }
@@ -673,6 +643,20 @@ async function readCenteredHud(worker, source, cancelled, markedBox, recoverHud)
     : markedBox ? await readBottomLevel(worker, source, markedBox, cancelled) : undefined;
   const reference = { samples: [], recoverHud, level, fillPercent: regions?.fillPercent, identity: regions?.identity, hasLevelBadge: regions?.hasLevelBadge };
   const automatic = regions ? await readHudRegion(worker, source, regions.exp, cancelled, reference) : {};
+  // A convincing misread of one badge can veto an otherwise consistent EXP
+  // pair. Only independent digit reads may propose a replacement level.
+  if (regions && level != null && automatic.exp == null && !cancelled() &&
+      reference.samples.filter(s => s.labeled && s.exp != null && s.percentDigits === 2).length >= 2) {
+    const badges = levelBadges(source, regions.exp, regions.level);
+    const retry = await retryLevel(worker, source, badges, regions.exp.y1 - regions.exp.y0, cancelled);
+    if (retry != null && retry !== level) {
+      const verified = hudResult({ ...reference, level: retry });
+      if (verified.exp != null && verified.expPercent != null) {
+        reference.level = retry;
+        Object.assign(automatic, verified);
+      }
+    }
+  }
   if (!bottom && !markedBox && level === undefined && automatic.exp === undefined) return { samples: [] };
   if (level === undefined && automatic.exp === undefined) {
     // A decoration can resemble the resource bars before a HUD value confirms the region.
@@ -926,7 +910,7 @@ async function readFrameBalance(worker, source, getAnalysis, cancelled, { marked
 }
 
 export async function recognizeSessionFrame(worker, source, cancelled, readDetails = false, searchInventory = true, zones = {}, onPartial,
-  { balanceOnly = false, recoverHud = false, scanInventoryLabels = true, readMap = readDetails, previousBalanceBox, lastProgress } = {}) {
+  { balanceOnly = false, recoverHud = false, scanInventoryLabels = true, readMap = readDetails, previousBalanceBox, lastProgress, levelBaseline = lastProgress } = {}) {
   let balance = { inventory: 'pending' };
   const checkCached = lastProgress && previousBalanceBox && !zones.mesos && !balanceOnly;
   if (checkCached) {
@@ -957,7 +941,11 @@ export async function recognizeSessionFrame(worker, source, cancelled, readDetai
     // A failed HUD crop should not discard a readable inventory.
   }
   if (cancelled()) return null;
+  hud = hudAfterReset(hud, levelBaseline);
   const progress = { exp: hud.exp, expPercent: hud.exp !== undefined ? hud.expPercent : undefined, expSource: hud.exp !== undefined ? 'hud' : null, expMarked: hud.marked };
+  const matches = hud.resetCandidate ? [hud.resetCandidate] : hudLevelMatches(hud);
+  if (matches) progress.levelMatches = matches;
+  if (hud.resetCandidate) progress.resetCandidate = hud.resetCandidate;
   if (progress.expSource) onPartial?.({ ...balance, ...progress, level: hud.level });
   const lines = [];
   let hudIdentity = {};
@@ -979,7 +967,7 @@ export async function recognizeSessionFrame(worker, source, cancelled, readDetai
   function values() {
     const stats = extractValues(lines.join('\n')).values;
     const parsedJob = job.job || hudIdentity.job || undefined;
-    return { ...progress, ...balance, name: characterName(stats.name) ?? hudIdentity.name, level: hud.level ?? stats.level,
+    return { ...progress, ...balance, name: characterName(stats.name) ?? hudIdentity.name, level: hud.resetCandidate ? undefined : hud.level ?? stats.level,
       job: parsedJob, specialization: job.specialization || (hudIdentity.job === parsedJob ? hudIdentity.specialization : undefined) || undefined,
       map, mapVisible, mapConfirmed };
   }

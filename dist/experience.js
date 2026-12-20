@@ -10,8 +10,22 @@ export function fitsLevelPercentage(level, exp, percent) {
   return Math.abs(exp * 100 / required - percent) <= (Number.isInteger(percent) ? 1 : .06);
 }
 
-export function canKeepLevel(previous, exp, percent) {
+// Compare the displayed hundredths directly. The tolerance for continuing
+// a known level is too broad to select a new one from the whole table.
+export function matchingLevels(exp, percent) {
+  if (!Number.isSafeInteger(exp) || exp < 0 || !Number.isFinite(percent) || percent < 0 || percent > 100) return [];
+  const hundredths = Math.round(percent * 100);
+  if (percent !== hundredths / 100) return [];
+  const matches = [];
+  for (const [level, required] of Object.entries(EXP_TO_NEXT)) {
+    if (exp < required && Math.round(exp * 10000 / required) === hundredths) matches.push(Number(level));
+  }
+  return matches;
+}
+
+export function canKeepLevel(previous, exp, percent, matches) {
   if (!previous || !Number.isSafeInteger(exp) || exp < previous.value) return false;
+  if (matches) return matches.includes(previous.level);
   if (percent === undefined) return exp === previous.value;
   return fitsLevelPercentage(previous.level, exp, percent);
 }

@@ -1,8 +1,44 @@
+import { CLASSIC_WORLD_LEVEL_CAP } from './classic-world-exp.js?v=0.11.1';
 import { parseOcrClass, validClass } from './jobs.js?v=0.11.1';
-import { experienceToNext, fitsLevelPercentage } from './experience.js?v=0.11.1';
+import { experienceToNext, fitsLevelPercentage, matchingLevels } from './experience.js?v=0.11.1';
 
 export function hasHudExperienceReference(level) {
   return experienceToNext(level) !== undefined;
+}
+
+// A number such as 0.30 loses its trailing zero when parsed. Check the
+// original precision and the presence of both numbers on the same HUD line.
+export function hudLevelMatches({ level, exp, expPercent, samples }) {
+  if (level != null || exp == null || expPercent == null || !samples) return;
+  const pairs = samples.filter(s => s.labeled && s.exp != null && s.expPercent != null && s.percentDigits === 2);
+  if (!pairs.length) return;
+  if (pairs.some(s => s.exp !== exp || s.expPercent !== expPercent)) return [];
+  return matchingLevels(exp, expPercent);
+}
+
+// A zero pair fits every requirement. Use a confirmed near-full bar to
+// narrow the candidates to one level-up, even if the old badge lingers.
+// The caller still needs a second frame before accepting that candidate.
+export function hudAfterReset(hud, previous) {
+  if (!previous || !Number.isSafeInteger(previous.value)) return hud;
+  // The badge may still show the old level after two confirmed reset frames.
+  const lingering = previous.afterReset && hud.level === previous.level - 1;
+  if (!lingering) {
+    const required = experienceToNext(previous.level);
+    if (!required || previous.value > required || Math.round(previous.value * 10000 / required) < 9000 ||
+        (hud.level != null && hud.level !== previous.level)) return hud;
+  }
+
+  // A stale badge may already have rejected the new level's numeric pair.
+  const target = lingering ? previous.level : previous.level + 1;
+  const reading = hud.exp == null ? selectHudExperience(hud.samples ?? [], target) : hud;
+  const { exp, expPercent } = reading;
+  if (exp == null || expPercent == null || expPercent > 1 ||
+      (lingering ? exp < previous.value : exp >= previous.value)) return hud;
+  const matches = hudLevelMatches({ exp, expPercent, samples: hud.samples });
+  const atCap = target === CLASSIC_WORLD_LEVEL_CAP && exp === 0 && expPercent === 0;
+  if (!matches?.length || (!atCap && !matches.includes(target))) return hud;
+  return { ...hud, level: undefined, exp, expPercent, resetCandidate: target };
 }
 
 // Group only independent OCR passes from the current frame. The HUD prints

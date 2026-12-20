@@ -1,3 +1,4 @@
+import { readBadgeLevel } from '../dist/ocr-level.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { recognizeCharacterImage, recognizeSessionFrame } from '../dist/ocr-image.js';
@@ -638,6 +639,40 @@ test('recovers inventory balance when reading the entire cell fails', async () =
     const result = await recognizeCharacterImage(worker, image, label => { stage = label; }, () => false);
     assert.equal(isolated, true);
     assert.equal(result.values.mesos, 735104);
+  } finally {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  }
+});
+
+test('aligned orange level tiles need two matching normalized reads after a whole-row miss', async () => {
+  const previous = globalThis.document;
+  globalThis.document = { createElement: () => new PixelCanvas() };
+  const width = 72, height = 32;
+  const source = { width, height, data: new Uint8ClampedArray(width * height * 4) };
+  const box = { x0: 0, x1: width, y0: 3, y1: 27 };
+  for (const left of [8, 30]) {
+    for (let x = left; x < left + 20; x++) for (let y = 4; y < 28; y++) {
+      source.data.set([250, 133, 15, 255], (y * width + x) * 4);
+    }
+  }
+  async function run(...replies) {
+    const worker = {
+      setParameters: async () => {},
+      recognize: async () => {
+        const [text, confidence] = replies.shift() ?? ['', 0];
+        return { data: { text, confidence } };
+      }
+    };
+    return readBadgeLevel(worker, source, box, () => false, box);
+  }
+  try {
+    assert.equal(await run(['0', 0], ['0', 0], ['50', 91], ['50', 84]), 50);
+    assert.equal(await run(['', 0], ['565', 80], ['55', 45], ['55', 91]), 55);
+    assert.equal(await run(['', 0], ['51', 22], ['51', 88], ['51', 12]), undefined);
+    assert.equal(await run(['', 0], ['0', 99], ['51', 80], ['55', 90]), undefined);
+    source.data.fill(0);
+    assert.equal(await run(['55', 99], ['55', 99]), undefined);
   } finally {
     if (previous === undefined) delete globalThis.document;
     else globalThis.document = previous;
