@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSession, activeMilliseconds, pauseSession, resumeSession, stopSession, finishSession, recordLiveProgress, freshFinishReading, fillSessionDetails, createMesosCounter, matchesCapture } from '../dist/session.js';
+import { createSession, activeMilliseconds, pauseSession, resumeSession, stopSession, finishSession, recordLiveProgress, finishLevel, freshFinishReading, fillSessionDetails, createMesosCounter, matchesCapture } from '../dist/session.js';
 import { estimateNextLevel } from '../dist/experience.js';
 
 const initial = { character: 'Mapler', map: 'Mapa de prueba', level: 30, exp: 200, mesos: 1000 };
@@ -217,4 +217,32 @@ test('balance reconciles late notices and preserves pickups after the frame', ()
   meter.beginFrame(400);
   meter.wallet(0, 400);
   assert.equal(meter.value, -255854);
+});
+
+test('a missing final badge keeps a confirmed level-up and the live rate', () => {
+  const session = createSession({ ...initial, level: 50, exp: 630000 }, 0, 'level-up');
+  const first = recordLiveProgress({}, { level: 51, exp: 1200 }, session, 1790000);
+  assert.equal(finishLevel(session, first), undefined);
+  const confirmed = recordLiveProgress(first, { level: 51, exp: 3000 }, session, 1800000);
+  const stopped = stopSession(session, 1800000);
+  const reading = { exp: 3000, expPercent: .40, mesos: 1900 };
+  assert.equal(finishLevel(stopped, confirmed), 51);
+  const level = finishLevel(stopped, confirmed, reading);
+  assert.equal(level, 51);
+  const saved = finishSession(stopped, { ...reading, level });
+  assert.equal(saved.expGained, 82716);
+  assert.equal(saved.expPerHour, confirmed.exp.rate);
+  assert.equal(finishLevel(stopped, confirmed, { ...reading, level: 50 }), undefined);
+});
+
+test('finishing with ambiguous reset EXP requires a level and keeps real confirmed losses possible', () => {
+  const session = createSession({ ...initial, level: 50, exp: 630000 }, 0, 'missing');
+  const live = recordLiveProgress({}, { level: 50, exp: 640000 }, session, 90000);
+  assert.equal(finishLevel(session, live, { exp: 3000, expPercent: .40 }), undefined);
+  assert.equal(finishLevel(session, live, { exp: 641000, expPercent: 50 }), undefined);
+  assert.equal(finishLevel(session, live, { exp: 640000 }), 50);
+  assert.equal(finishLevel(session, live, { exp: 610000, level: 50 }), 50);
+  assert.equal(finishLevel(session, live, { exp: 3000, level: 51 }), 51);
+  const paused = pauseSession(session, 120000, { level: 51, exp: 4000, mesos: 2400 });
+  assert.equal(finishLevel(stopSession(paused, 121000)), 51);
 });

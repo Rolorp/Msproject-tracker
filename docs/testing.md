@@ -20,6 +20,7 @@ For documentation changes, also run `git diff --check`, inspect relative links a
 After the build, run the [replay script](../scripts/replay-capture.mjs) in Chromium. Set `CHROME_PATH` when the executable is outside `/usr/bin/chromium`. The overlay run requires Document Picture-in-Picture support.
 
 ```sh
+node scripts/replay-capture.mjs --levels
 node scripts/replay-capture.mjs --slow
 node scripts/replay-capture.mjs --slow --overlay
 node scripts/replay-capture.mjs --pauses --overlay
@@ -46,6 +47,14 @@ For [issue #9](https://github.com/Rolorp/Msproject-tracker/issues/9), label the 
 For each run, record commit, catalog edition, OS, browser, capture dimensions, scaling, window mode, minimap position and input type. Report correct, incorrect and unresolved counts, time to confirmation, processing cost and effects on other fields. Distinguish frame counts from the number of unique maps. Mark untested combinations explicitly.
 
 Use [the audit](capture-audit-and-plan.md) for reproduction details and [the changelog](../CHANGELOG.md) for the short user-facing outcome.
+
+## Level and finish regression checks
+
+The [level replay](../scripts/replay-levels.mjs) renders levels 50, 51 and 55 on a 720p source HUD, then resamples the scene into a shifted 1080p window. The twelve cases include variable tile separation and fractional offsets. Each must return the exact level and absolute EXP. Use Chromium with DejaVu Sans. Keep original player frames outside the repository.
+
+- Start sharing with the inventory and minimap visible. Miss just the level on the first frame and restore it for the next one. Expect one automatic retry. Keep manually entered values intact.
+- Start at level 50 with 630,000 EXP. Confirm level 51 on two different frames, ending at 3,000 EXP. Hide the badge at stop and keep EXP unchanged. After 30 active minutes the saved result must match the live 82,716 EXP and 165,432 EXP/h.
+- Repeat with a missing badge before confirmation or a contradictory lower final level. The required level stays blank and the overlay cannot save until a reliable reading or manual correction. Check a legitimate EXP loss with a visible, unchanged level.
 
 ## Pause regression checks
 

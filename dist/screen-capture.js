@@ -59,6 +59,8 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
   const status = $('screen-status');
   const finalMesos = $('finish-form').elements.mesos;
   const finalExp = $('finish-form').elements.exp;
+  const finalLevel = $('finish-form').elements.level;
+  const missingProgress = () => finalExp.value === '' || finalLevel.value === '';
   const finalMesosStatus = $('finish-mesos-status');
   const pickups = setupPickupCapture(refresh, () => {
     const current = connection;
@@ -214,6 +216,9 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
     const finishing = getSession()?.status === 'finishing';
     if (finishing) finalConflict = conflict;
     const messages = [];
+    if (finishing && finalLevel.value === '') {
+      messages.push('Nivel final pendiente. Deja visible el nivel o escríbelo antes de guardar.');
+    }
     if (finishing && finalExp.value === '') {
       messages.push('EXP pendiente. Mantén visible la barra inferior o completa la cifra manualmente.');
     }
@@ -286,10 +291,10 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
       current.timer = setTimeout(() => takeReading(current), Math.max(400, INTERVAL - elapsed));
     } else if (wantsBoundary(getSession())) {
       current.timer = setTimeout(() => takeReading(current), FRAME_RETRY_DELAY);
-    } else if (!finalConflict && getSession()?.status === 'finishing' && finalExp.value === '' && current.expRetries < 2) {
-      // A balance-only retry cannot recover a missed final EXP reading.
+    } else if (!finalConflict && getSession()?.status === 'finishing' && missingProgress() && current.expRetries < 2) {
+      // A balance-only retry cannot recover a missed level or EXP reading.
       current.timer = setTimeout(() => {
-        if (finalExp.value !== '') return schedule(current);
+        if (!missingProgress()) return schedule(current);
         current.expRetries++;
         takeReading(current, true);
       }, FRAME_RETRY_DELAY);
@@ -555,10 +560,10 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
       const mapMissing = readMap && !values.mapConfirmed && values.mapVisible;
       const identityMissing = readDetails && !current.detailsRead &&
         (values.exp !== undefined || values.name || values.job);
-      const initialExpMissing = forReview && !session && values.exp === undefined;
+      const initialProgressMissing = forReview && !session && (values.exp === undefined || values.level === undefined);
       if (phase !== 'finishing' && !previousReading) {
         if (phase === 'running' && live.pendingWallet?.at === capturedAt) retry = { ...values, mesos: undefined };
-        else if (initialExpMissing || balanceMissing || mapMissing || identityMissing) {
+        else if (initialProgressMissing || balanceMissing || mapMissing || identityMissing) {
           retry = { ...values, balanceCapturedAt: capturedAt };
         }
       }
@@ -680,6 +685,7 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
   panel.hidden = false;
   return {
     refresh,
+    progress: id => previousSession?.id === id ? { exp: live.exp, pendingLevel: live.pendingLevel } : undefined,
     getPickupSummary: id => pickups.finish(id),
     sync() {
       const session = getSession();

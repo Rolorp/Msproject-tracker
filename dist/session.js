@@ -141,6 +141,20 @@ export function recordScreenProgress(previous, values, session, capturedAt, vide
   return next;
 }
 
+// The live reader only commits a level-up after two frames. Keep that level
+// when stopping, but never combine an unexplained EXP reset with an older level.
+export function finishLevel(session, live = {}, values = {}) {
+  const pause = session.pauses?.at(-1);
+  const point = pause?.after?.level != null ? pause.after : pause?.before;
+  const previous = live.exp ?? (point?.level != null
+    ? { level: point.level, value: point.exp }
+    : { level: session.initialLevel, value: session.initialExp });
+  if (values.level != null) return values.level >= previous.level ? values.level : undefined;
+  if (live.pendingLevel) return undefined;
+  if (values.exp != null && !canKeepLevel(previous, values.exp, values.expPercent)) return undefined;
+  return previous.level;
+}
+
 export function freshFinishReading(reading, endedAt) {
   if (!reading || !Number.isFinite(reading.capturedAt) || reading.capturedAt > endedAt || endedAt - reading.capturedAt > 2000) return null;
   const { level, exp, mesos } = reading.values;

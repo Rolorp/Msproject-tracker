@@ -6,6 +6,10 @@ Entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Use Add
 
 ## Unreleased
 
+### Fixed
+
+- Retry hard-to-read two-digit level badges. Keep confirmed level-ups when finishing and request the final level when a missing badge makes an EXP reset ambiguous. [Issue #26](https://github.com/Rolorp/Msproject-tracker/issues/26)
+
 ## [0.11.1](https://github.com/Rolorp/Msproject-tracker/tree/v0.11.1) - 2026-12-15
 
 ### Fixed

@@ -1,5 +1,5 @@
 import { setupPauseView, readPauseNotes, preparePauseAdjustments, refreshPauseAdjustments, renderPauseResults } from './pause-view.js?v=0.11.1';
-import { createSession, activeMilliseconds, returnToPause, stopSession, finishSession, fillSessionDetails, sameCharacterName, matchesCapture, MAX_LEVELS_PER_SESSION } from './session.js?v=0.11.1';
+import { finishLevel, createSession, activeMilliseconds, returnToPause, stopSession, finishSession, fillSessionDetails, sameCharacterName, matchesCapture, MAX_LEVELS_PER_SESSION } from './session.js?v=0.11.1';
 import { experienceToNext } from './experience.js?v=0.11.1';
 import { saveProfile } from './profile.js?v=0.11.1';
 import { emptyState, restoreState } from './state.js?v=0.11.1';
@@ -285,9 +285,13 @@ function applyScreenValues(values, identity = values) {
       session && values.level < session.initialLevel)) {
     return 'El nivel leído no coincide con el perfil o con la sesión. Revisa el nivel antes de aplicar EXP y mesos.';
   }
-  for (const key of ['level', 'exp', 'mesos']) {
-    setCaptureField(form.elements[key], values[key]);
+  if (session && (values.exp != null || values.level != null)) {
+    const level = finishLevel(session, screenCapture.progress?.(session.id), values);
+    setCaptureField(form.elements.level, level ?? '');
+  } else if (!session) {
+    setCaptureField(form.elements.level, values.level);
   }
+  for (const key of ['exp', 'mesos']) setCaptureField(form.elements[key], values[key]);
   return '';
 }
 
@@ -372,8 +376,7 @@ function render() {
     $('finish-name-hint').hidden = true;
     const form = $('finish-form');
     form.reset();
-    const lastPause = session.pauses?.at(-1);
-    form.elements.level.value = lastPause?.after.level ?? lastPause?.before.level ?? session.initialLevel;
+    form.elements.level.value = finishLevel(session, screenCapture.progress?.(session.id)) ?? '';
     form.elements.level.min = session.initialLevel;
     capturedInputs.set(form.elements.level, form.elements.level.value);
     showFormFeedback(form);
