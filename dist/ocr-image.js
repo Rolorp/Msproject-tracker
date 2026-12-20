@@ -1,7 +1,7 @@
 import { readBadgeLevel, retryLevel } from './ocr-level.js?v=0.11.1';
 import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryLabelRegions, inventoryFooterRegions, hudGaugeRegions, levelBadges, hudIdentityBox, hudLevelBox, minimapLocationBands, minimapHeaderRegions } from './ocr-panels.js?v=0.11.1';
 import { extractValues, layoutText, OCR_FIELDS, parseHudExp } from './ocr-parser.js?v=0.11.1';
-import { corroboratedHudAmount, extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, selectHudExperience, mergeReadings } from './ocr-evidence.js?v=0.11.1';
+import { hudLevelMatches, corroboratedHudAmount, extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, selectHudExperience, mergeReadings } from './ocr-evidence.js?v=0.11.1';
 import { balanceDigits, minimapNumeral, resizePixels, panelPixels, pixelCanvas, trimBalanceBorders } from './ocr-pixels.js?v=0.11.1';
 import { parseClass, parseOcrClass } from './jobs.js?v=0.11.1';
 import { canKeepLevel } from './experience.js?v=0.11.1';
@@ -942,6 +942,8 @@ export async function recognizeSessionFrame(worker, source, cancelled, readDetai
   }
   if (cancelled()) return null;
   const progress = { exp: hud.exp, expPercent: hud.exp !== undefined ? hud.expPercent : undefined, expSource: hud.exp !== undefined ? 'hud' : null, expMarked: hud.marked };
+  const matches = hudLevelMatches(hud);
+  if (matches) progress.levelMatches = matches;
   if (progress.expSource) onPartial?.({ ...balance, ...progress, level: hud.level });
   const lines = [];
   let hudIdentity = {};

@@ -8,7 +8,7 @@ Entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Use Add
 
 ### Fixed
 
-- Retry hard-to-read two-digit level badges. Keep confirmed level-ups when finishing and request the final level when a missing badge makes an EXP reset ambiguous. [Issue #26](https://github.com/Rolorp/Msproject-tracker/issues/26)
+- Retry hard-to-read level badges and recover a missing level when the EXP amount and percentage identify the same unique level in two video frames. Keep confirmed level-ups at finish and request the level for an ambiguous EXP reset. [Issue #26](https://github.com/Rolorp/Msproject-tracker/issues/26)
 
 ## [0.11.1](https://github.com/Rolorp/Msproject-tracker/tree/v0.11.1) - 2026-12-15
 

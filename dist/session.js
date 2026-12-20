@@ -91,6 +91,22 @@ export function activeMilliseconds(session, now) {
   return session.activeMs + runningMs;
 }
 
+// Called once per complete video frame. A candidate belongs to one source,
+// character and session phase. Only a second frame can confirm it.
+export function tableLevelReading(previous, reading, { scope, at, frameNumber, knownLevel }) {
+  const { level, levelMatches, name } = reading;
+  if (level != null || reading.expSource !== 'hud' || levelMatches?.length !== 1 ||
+      !Number.isFinite(frameNumber)) return {};
+  const [candidate] = levelMatches;
+  // Do not infer a regression or skip multiple levels on OCR evidence alone.
+  if (knownLevel != null && (candidate < knownLevel || candidate > knownLevel + 1)) return {};
+  const evidence = { scope, at, frameNumber, name, candidate };
+  const corroborated = previous?.candidate === candidate && previous.scope === scope &&
+    at > previous.at && at - previous.at <= 15000 && frameNumber > previous.frameNumber &&
+    (!name || !previous.name || sameCharacterName(name, previous.name));
+  return { evidence, level: corroborated ? candidate : undefined };
+}
+
 export function recordLiveProgress(previous, values, session, capturedAt) {
   const next = { ...previous };
   const hours = activeMilliseconds(session, capturedAt) / 3_600_000;
@@ -105,13 +121,14 @@ export function recordLiveProgress(previous, values, session, capturedAt) {
     // When the badge vanishes, only attribute a fresh value to the known
     // level when the absolute EXP and the visible percentage corroborate it.
     const known = previous.exp ?? { level: lastLevel, value: session.initialExp };
-    if (previous.pendingLevel || !canKeepLevel(known, exp, values.expPercent)) return next;
+    if (previous.pendingLevel || !canKeepLevel(known, exp, values.expPercent, values.levelMatches)) return next;
     level = lastLevel;
   }
   // Confirm a new level in two samples. The EXP can rise between samples.
   next.pendingLevel = null;
   if (level < lastLevel) return next;
-  if (level > lastLevel && level !== previous.pendingLevel) return { ...next, pendingLevel: level };
+  // The table path has already verified the change on two distinct frames.
+  if (level > lastLevel && level !== previous.pendingLevel && values.levelSource !== 'table') return { ...next, pendingLevel: level };
   next.level = level;
   const crossed = knownExperienceBetween(session.initialLevel, level);
   const validInitialExp = !crossed || session.initialExp < experienceToNext(session.initialLevel);
@@ -151,7 +168,7 @@ export function finishLevel(session, live = {}, values = {}) {
     : { level: session.initialLevel, value: session.initialExp });
   if (values.level != null) return values.level >= previous.level ? values.level : undefined;
   if (live.pendingLevel) return undefined;
-  if (values.exp != null && !canKeepLevel(previous, values.exp, values.expPercent)) return undefined;
+  if (values.exp != null && !canKeepLevel(previous, values.exp, values.expPercent, values.levelMatches)) return undefined;
   return previous.level;
 }
 

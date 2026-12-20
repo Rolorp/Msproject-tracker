@@ -50,11 +50,14 @@ Use [the audit](capture-audit-and-plan.md) for reproduction details and [the cha
 
 ## Level and finish regression checks
 
-The [level replay](../scripts/replay-levels.mjs) renders levels 50, 51 and 55 on a 720p source HUD, then resamples the scene into a shifted 1080p window. The twelve cases include variable tile separation and fractional offsets. Each must return the exact level and absolute EXP. Use Chromium with DejaVu Sans. Keep original player frames outside the repository.
+The [level replay](../scripts/replay-levels.mjs) renders levels 50, 51 and 55 on a 720p source HUD, then resamples the scene into a shifted 1080p window. Twelve visible cases vary tile separation and fractional offsets. Three more hide the badge. Each visible case must return the exact level and absolute EXP. Each hidden case must return the correct EXP and one matching candidate while leaving the level unconfirmed for that frame. Use Chromium with DejaVu Sans. Keep original player frames outside the repository.
 
 - Start sharing with the inventory and minimap visible. Miss just the level on the first frame and restore it for the next one. Expect one automatic retry. Keep manually entered values intact.
 - Start at level 50 with 630,000 EXP. Confirm level 51 on two different frames, ending at 3,000 EXP. Hide the badge at stop and keep EXP unchanged. After 30 active minutes the saved result must match the live 82,716 EXP and 165,432 EXP/h.
-- Repeat with a missing badge before confirmation or a contradictory lower final level. The required level stays blank and the overlay cannot save until a reliable reading or manual correction. Check a legitimate EXP loss with a visible, unchanged level.
+- Hide the badge at start and show 630,000 EXP at 88.77%. Expect level 50 after the second frame. Repeat with 3,000 EXP at 0.40% on the next level, including while finishing. Expect level 51 after two fresh frames in that phase. Verify that a single frame with multiple OCR callbacks cannot confirm a new level.
+- Repeat the reset with 500 EXP at 0.07% (levels 50 and 51), a coarse percentage, or a contradictory lower final level. The required level stays blank and the overlay cannot save until a reliable reading or manual correction. Check a legitimate EXP loss with a visible, unchanged level.
+
+The [level recovery tests](../test/level-recovery.test.js) also cover expired, duplicate and conflicting reads, a character change, multiple level jumps and continuity for compatible EXP. See the [incident notes](capture-audit-and-plan.md#missing-level-and-session-close) for limits and remaining checks.
 
 ## Pause regression checks
 

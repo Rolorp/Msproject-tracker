@@ -1,8 +1,18 @@
 import { parseOcrClass, validClass } from './jobs.js?v=0.11.1';
-import { experienceToNext, fitsLevelPercentage } from './experience.js?v=0.11.1';
+import { experienceToNext, fitsLevelPercentage, matchingLevels } from './experience.js?v=0.11.1';
 
 export function hasHudExperienceReference(level) {
   return experienceToNext(level) !== undefined;
+}
+
+// A number such as 0.30 loses its trailing zero when parsed. Check the
+// original precision and the presence of both numbers on the same HUD line.
+export function hudLevelMatches({ level, exp, expPercent, samples }) {
+  if (level != null || exp == null || expPercent == null || !samples) return;
+  const pairs = samples.filter(s => s.labeled && s.exp != null && s.expPercent != null && s.percentDigits === 2);
+  if (!pairs.length) return;
+  if (pairs.some(s => s.exp !== exp || s.expPercent !== expPercent)) return [];
+  return matchingLevels(exp, expPercent);
 }
 
 // Group only independent OCR passes from the current frame. The HUD prints

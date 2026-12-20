@@ -20,12 +20,13 @@ export async function replayLevels(path) {
   try {
     for (const level of [50, 51, 55]) {
       const amount = Math.round(experienceToNext(level) * .7618);
-      for (const [gap, dx, ratio] of [[1, .5, .78], [3, 0, .78], [3, .75, .78], [1, 0, .75]]) {
+      for (const [gap, dx, ratio] of [[1, .5, .78], [3, 0, .78], [3, .75, .78], [1, 0, .75], [null, .5, .78]]) {
         source.drawImage(hud, 0, 0);
         source.fillStyle = '#24282c';
         source.fillRect(300, 689, 34, 25);
         source.fillRect(676, 686, 129, 15);
-        for (const [i, digit] of [...String(level)].entries()) {
+        const digits = gap == null ? [] : [...String(level)];
+        for (const [i, digit] of digits.entries()) {
           const x = 303 + dx + i * (11 + gap);
           source.fillStyle = '#ff8917';
           source.fillRect(x, 695, 11, 13);
@@ -33,6 +34,7 @@ export async function replayLevels(path) {
           source.font = 'bold 10px DejaVu Sans';
           source.fillText(digit, x + 2, 705);
         }
+        source.fillStyle = 'white';
         source.font = 'bold 11px DejaVu Sans';
         source.fillText('EXP.', 679 + dx, 699, 23);
         source.font = '9px DejaVu Sans';
@@ -50,8 +52,10 @@ export async function replayLevels(path) {
         const frame = output.getImageData(0, 0, target.width, target.height);
         const result = await recognizeSessionFrame(worker, frame, () => false, false, false);
         count++;
-        if (result.level !== level || result.exp !== amount) {
-          failures.push({ level, gap, dx, ratio, amount, readLevel: result.level, readExp: result.exp });
+        const matched = gap != null ? result.level === level
+          : result.level == null && result.levelMatches?.length === 1 && result.levelMatches[0] === level;
+        if (!matched || result.exp !== amount) {
+          failures.push({ level, gap, dx, ratio, amount, readLevel: result.level, matches: result.levelMatches, readExp: result.exp });
         }
       }
     }

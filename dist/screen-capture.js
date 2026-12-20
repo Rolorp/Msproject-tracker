@@ -1,7 +1,7 @@
 import { boundaryKey, boundaryPoint, complete, openPause } from './pauses.js?v=0.11.1';
 import { recognizeSessionFrame, isWalletVisible } from './ocr-image.js?v=0.11.1';
 import { createOcrWorker } from './ocr-worker.js?v=0.11.1';
-import { freshFinishReading, recordLiveProgress, recordScreenProgress, sameCharacterName, matchesCapture } from './session.js?v=0.11.1';
+import { tableLevelReading, freshFinishReading, recordLiveProgress, recordScreenProgress, sameCharacterName, matchesCapture } from './session.js?v=0.11.1';
 import { setupCaptureZones } from './screen-zones.js?v=0.11.1';
 import { liveMetrics, STALE_AFTER } from './live-metrics.js?v=0.11.1';
 import { pickupRegions } from './pickup-log.js?v=0.11.1';
@@ -34,7 +34,7 @@ function retainRetry(previous, reading, forReview) {
   // An initial retry can skip an already confirmed balance. Preserve its
   // original age and never feed a previous balance into live accounting.
   if (!forReview) return retained;
-  retained.level ??= previous.level;
+  if (!reading.levelMatches || reading.levelMatches.includes(previous.level)) retained.level ??= previous.level;
   if (reading.mesos === undefined && previous.mesos !== undefined) {
     retained.mesos = previous.mesos;
     retained.inventory = previous.inventory;
@@ -216,6 +216,11 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
     const finishing = getSession()?.status === 'finishing';
     if (finishing) finalConflict = conflict;
     const messages = [];
+    if (values.levelSource === 'table') messages.push('Nivel verificado con la EXP y el porcentaje en dos fotogramas.');
+    if (!getSession() && values.level == null && $('start-form').elements.level.value === '') {
+      const reason = values.levelMatches?.length > 1 ? 'La EXP coincide con varios niveles.' : 'Nivel pendiente.';
+      messages.push(reason + ' Deja visible el nivel o escríbelo manualmente.');
+    }
     if (finishing && finalLevel.value === '') {
       messages.push('Nivel final pendiente. Deja visible el nivel o escríbelo antes de guardar.');
     }
@@ -346,6 +351,8 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
 
     current.reading = true;
     current.lastVideoTime = video.currentTime;
+    // The playback clock can advance while the same image is still displayed.
+    const frameNumber = video.getVideoPlaybackQuality?.().totalVideoFrames || current.lastVideoTime;
     if (key) notice = 'Validando los datos de la pausa…';
     else if (balanceOnly) notice = 'Buscando el saldo final con el cronómetro detenido…';
     else if (previousReading) notice = 'Reintentando los campos pendientes…';
@@ -482,6 +489,16 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
         values = partialReading;
       }
       if (!currentPhase() || !values) return;
+      if (expired || (session && !matchesCapture(session, values))) current.levelEvidence = undefined;
+      else if (!balanceOnly) {
+        const scope = [session?.id, phase, session?.resumedAt, session?.endedAt, key, canvas.captureResolution].join('/');
+        const match = tableLevelReading(current.levelEvidence, values, {
+          scope, at: capturedAt, frameNumber,
+          knownLevel: liveBeforeFrame.exp?.level ?? session?.initialLevel
+        });
+        current.levelEvidence = match.evidence;
+        if (match.level != null) values = { ...values, level: match.level, levelSource: 'table' };
+      }
       if (values.balanceBox) current.balanceHint = { box: values.balanceBox, resolution: canvas.captureResolution, visible: true };
       else if (hint && !expired) hint.visible = false;
       if (key) {
@@ -562,8 +579,10 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
         (values.exp !== undefined || values.name || values.job);
       const initialProgressMissing = forReview && !session && (values.exp === undefined || values.level === undefined);
       if (phase !== 'finishing' && !previousReading) {
-        if (phase === 'running' && live.pendingWallet?.at === capturedAt) retry = { ...values, mesos: undefined };
-        else if (initialProgressMissing || balanceMissing || mapMissing || identityMissing) {
+        if (phase === 'running' && (live.pendingWallet?.at === capturedAt ||
+            current.levelEvidence && values.level == null && current.levelEvidence.candidate !== live.exp?.level)) {
+          retry = { ...values, mesos: undefined };
+        } else if (initialProgressMissing || balanceMissing || mapMissing || identityMissing) {
           retry = { ...values, balanceCapturedAt: capturedAt };
         }
       }
