@@ -1,11 +1,11 @@
-import { readBadgeLevel, retryLevel } from './ocr-level.js?v=0.11.2';
-import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryLabelRegions, inventoryFooterRegions, hudGaugeRegions, levelBadges, hudIdentityBox, hudLevelBox, minimapLocationBands, minimapHeaderRegions } from './ocr-panels.js?v=0.11.2';
-import { extractValues, layoutText, OCR_FIELDS, parseHudExp } from './ocr-parser.js?v=0.11.2';
-import { hudAfterReset, hudLevelMatches, corroboratedHudAmount, extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, selectHudExperience, mergeReadings } from './ocr-evidence.js?v=0.11.2';
-import { balanceDigits, minimapNumeral, resizePixels, panelPixels, pixelCanvas, trimBalanceBorders } from './ocr-pixels.js?v=0.11.2';
-import { parseClass, parseOcrClass } from './jobs.js?v=0.11.2';
-import { canKeepLevel } from './experience.js?v=0.11.2';
-import { canonicalMapLabel } from './map-catalog.js?v=0.11.2';
+import { readBadgeLevel, retryLevel } from './ocr-level.js?v=0.11.3';
+import { detectPanelRegions, resourceParts, mesosLabelRegions, inventoryLabelRegions, inventoryFooterRegions, hudGaugeRegions, levelBadges, hudIdentityBox, hudLevelBox, minimapLocationBands, minimapHeaderRegions } from './ocr-panels.js?v=0.11.3';
+import { extractValues, layoutText, OCR_FIELDS, parseHudExp } from './ocr-parser.js?v=0.11.3';
+import { hudAfterReset, hudLevelMatches, corroboratedHudAmount, extractHudClass, rightAlignedBalance, confirmedBalance, hasHudExperienceReference, selectHudExperience, mergeReadings } from './ocr-evidence.js?v=0.11.3';
+import { balanceDigits, minimapNumeral, resizePixels, panelPixels, pixelCanvas, trimBalanceBorders } from './ocr-pixels.js?v=0.11.3';
+import { parseClass, parseOcrClass } from './jobs.js?v=0.11.3';
+import { canKeepLevel } from './experience.js?v=0.11.3';
+import { canonicalMapLabel } from './map-catalog.js?v=0.11.3';
 
 function imagePixels(image) {
   const canvas = document.createElement('canvas');
@@ -813,7 +813,7 @@ export function isWalletVisible(source, box) {
   return sampled > 0 && pale / sampled >= .65 && blue / sampled >= .25;
 }
 
-async function readFrameBalance(worker, source, getAnalysis, cancelled, { marked, previous, extended, scanLabels, cachedOnly = false, beforeSceneScan }) {
+async function readFrameBalance(worker, source, getAnalysis, cancelled, { marked, previous, extended, scanLabels, requireWallet, cachedOnly = false, beforeSceneScan }) {
   const candidates = [];
   let inventory = 'missing';
   let balanceSource;
@@ -823,6 +823,9 @@ async function readFrameBalance(worker, source, getAnalysis, cancelled, { marked
 
   async function tryBox(box, method, trim = true) {
     if (cancelled() || !box) return undefined;
+    // A label or coin alone can occur elsewhere in the scene. Require
+    // the pale balance field and its blue right edge at pause boundaries.
+    if (requireWallet && !isWalletVisible(source, box)) return undefined;
     const tolerance = (box.y1 - box.y0) * .18;
     if (candidates.some(other => ['x0', 'x1', 'y0', 'y1'].every(edge => Math.abs(other[edge] - box[edge]) <= tolerance))) {
       return undefined;
@@ -910,7 +913,7 @@ async function readFrameBalance(worker, source, getAnalysis, cancelled, { marked
 }
 
 export async function recognizeSessionFrame(worker, source, cancelled, readDetails = false, searchInventory = true, zones = {}, onPartial,
-  { balanceOnly = false, recoverHud = false, scanInventoryLabels = true, readMap = readDetails, previousBalanceBox, lastProgress, levelBaseline = lastProgress } = {}) {
+  { balanceOnly = false, requireWallet = false, recoverHud = false, scanInventoryLabels = true, readMap = readDetails, previousBalanceBox, lastProgress, levelBaseline = lastProgress } = {}) {
   let balance = { inventory: 'pending' };
   const checkCached = lastProgress && previousBalanceBox && !zones.mesos && !balanceOnly;
   if (checkCached) {
@@ -1008,7 +1011,7 @@ export async function recognizeSessionFrame(worker, source, cancelled, readDetai
   };
   if (balance.mesos === undefined) {
     balance = await readFrameBalance(worker, source, getAnalysis, cancelled, {
-      marked: zones.mesos, previous: checkCached ? undefined : previousBalanceBox, extended: searchInventory || checkCached,
+      requireWallet, marked: zones.mesos, previous: checkCached ? undefined : previousBalanceBox, extended: searchInventory || checkCached,
       scanLabels: scanInventoryLabels, beforeSceneScan: readMap ? readLocation : undefined
     });
     if (balance.mesos !== undefined) publishPartial();

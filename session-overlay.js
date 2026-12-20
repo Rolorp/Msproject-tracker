@@ -1,4 +1,4 @@
-import { formatDuration } from './live-metrics.js?v=0.11.2';
+import { formatDuration } from './live-metrics.js?v=0.11.3';
 
 const NUMBER = new Intl.NumberFormat('es');
 const PERCENT = new Intl.NumberFormat('es', { style: 'percent', maximumFractionDigits: 2 });
@@ -12,7 +12,7 @@ function mount(doc, attachControls) {
   doc.title = 'MSproject · Sesión';
   const style = doc.createElement('link');
   style.rel = 'stylesheet';
-  style.href = new URL('./session-overlay.css?v=0.11.2', import.meta.url).href;
+  style.href = new URL('./session-overlay.css?v=0.11.3', import.meta.url).href;
   doc.head.append(style);
   doc.body.replaceChildren(doc.importNode(document.getElementById('overlay-template').content, true));
   attachControls(doc);
@@ -73,12 +73,12 @@ function mount(doc, attachControls) {
     set('clock', metrics.time);
     if (metrics.finishing) return renderFinish();
     set('exp', metrics.expRate ?? '—');
-    set('exp-age', expAge == null ? 'EXP inicial' : expAge ? `Hace ${age(expAge)}` : 'Ahora');
+    set('exp-age', metrics.estimatedExp ? 'Pausa estimada' : expAge == null ? 'EXP inicial' : expAge ? `Hace ${age(expAge)}` : 'Ahora');
     set('mesos', metrics.mesosRate ?? '—');
-    const source = verified ? 'Inventario' : 'Estimado';
+    const source = metrics.estimatedBreak ? 'Pausa estimada' : verified ? 'Inventario' : 'Estimado';
     set('source', mesosAge == null ? (metrics.mesosRate == null ? 'Sin lectura' : 'Sin avisos')
       : `${source} · ${mesosAge ? 'hace ' + age(mesosAge) : 'ahora'}`);
-    field('source').title = mesosAge == null ? '' : verified ? 'Confirmado por inventario' : 'Estimado por avisos de recogida';
+    field('source').title = metrics.estimatedBreak ? 'Saldo inicial de pausa estimado' : mesosAge == null ? '' : verified ? 'Confirmado por inventario' : 'Estimado por avisos de recogida';
     set('level', `Nv. ${metrics.level}` + (progress == null ? '' : ` · ${PERCENT.format(progress)}`));
     const goal = expAge == null && metrics.remaining ? metrics.remaining : metrics.goal;
     set('goal', warmupSeconds ? `Calculando · ${warmupSeconds} s` : goal ?? 'Sin proyección');

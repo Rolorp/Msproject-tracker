@@ -1,6 +1,6 @@
-import { CLASSIC_WORLD_LEVEL_CAP } from './classic-world-exp.js?v=0.11.2';
-import { parseOcrClass, validClass } from './jobs.js?v=0.11.2';
-import { experienceToNext, fitsLevelPercentage, matchingLevels } from './experience.js?v=0.11.2';
+import { CLASSIC_WORLD_LEVEL_CAP } from './classic-world-exp.js?v=0.11.3';
+import { parseOcrClass, validClass } from './jobs.js?v=0.11.3';
+import { experienceToNext, fitsLevelPercentage, matchingLevels } from './experience.js?v=0.11.3';
 
 export function hasHudExperienceReference(level) {
   return experienceToNext(level) !== undefined;

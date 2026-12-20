@@ -1,14 +1,14 @@
-import { experienceToNext } from './experience.js?v=0.11.2';
-import { pauseSession, resumeSession } from './session.js?v=0.11.2';
+import { experienceToNext } from './experience.js?v=0.11.3';
+import { pauseSession, resumeSession } from './session.js?v=0.11.3';
 import { boundaryKey, boundaryPoint, cancelResume, canSkip, complete, openPause, pauseChange,
-  pausePrompt, pointFields, reasons, requestResume, resuming, setBoundary } from './pauses.js?v=0.11.2';
-import { formatDuration } from './live-metrics.js?v=0.11.2';
+  OPENING_WINDOW_MS, estimatedField, resolveOpening, pausePrompt, pointFields, reasons, requestResume, resuming, setBoundary } from './pauses.js?v=0.11.3';
+import { formatDuration } from './live-metrics.js?v=0.11.3';
 
 const $ = id => document.getElementById(id);
 const signed = new Intl.NumberFormat('es', { signDisplay: 'exceptZero' });
 const delta = n => n == null ? 'pendiente' : signed.format(n);
 
-export function setupPauseView(getSession, updateState) {
+export function setupPauseView(getSession, updateState, getEstimate) {
   const entry = $('pause-entry');
   const form = $('pause-form');
   let renderedKey;
@@ -25,8 +25,10 @@ export function setupPauseView(getSession, updateState) {
 
   $('pause').addEventListener('click', () => {
     const at = Date.now();
+    const current = getSession();
+    const estimate = current.status === 'running' ? getEstimate(current) : undefined;
     change(session => {
-      if (session.status === 'running') return pauseSession(session, at);
+      if (session.status === 'running') return pauseSession(session, at, {}, 'screen', estimate);
       return resuming(openPause(session)) ? cancelResume(session) : requestResume(session, at);
     });
   });
@@ -41,6 +43,14 @@ export function setupPauseView(getSession, updateState) {
   }
 
   // Both windows edit one draft. Opening the form alone does not interrupt OCR.
+  let openingTimer;
+  let checkingText;
+  function checking(text) {
+    if (checkingText === text) return;
+    checkingText = text;
+    syncControls();
+  }
+
   let editor;
   let dirty = false;
 
@@ -49,7 +59,9 @@ export function setupPauseView(getSession, updateState) {
     const item = openPause(session);
     const returning = resuming(item);
     const paused = !!boundaryKey(session);
-    const prompt = dirty ? { text: 'Confirma o descarta la edición en Completar datos', valid: false } : pausePrompt(session);
+    const prompt = dirty ? { text: 'Confirma o descarta la edición en Completar datos', valid: false }
+      : checkingText && paused && !complete(boundaryPoint(item)) ? { text: checkingText, valid: false }
+      : pausePrompt(session);
     for (const notice of [$('pause-prompt'), editor?.getElementById('pause-notice')]) {
       if (!notice) continue;
       notice.hidden = !paused;
@@ -161,7 +173,13 @@ export function setupPauseView(getSession, updateState) {
     const returning = resuming(item);
     $('pause-panel').hidden = $('pause-actions').hidden = form.hidden = !key;
     $('pause').textContent = !key ? 'Pausar' : returning ? 'Cancelar reanudación' : 'Reanudar';
+    clearTimeout(openingTimer);
+    if (key && item.estimate && !returning && !complete(item.before) && resolveOpening(session) !== session) {
+      const remaining = item.startedAt + OPENING_WINDOW_MS - Date.now();
+      openingTimer = setTimeout(() => change(s => dirty ? s : resolveOpening(s), key), Math.max(0, remaining));
+    }
     if (key !== renderedKey) {
+      checkingText = undefined;
       resetEditor();
       renderedKey = key;
     }
@@ -175,6 +193,8 @@ export function setupPauseView(getSession, updateState) {
       : returning && complete(point) && !complete(item.before)
         ? 'Faltan datos del inicio de la pausa. Puedes volver para completarlos o reanudar y completar la variación al finalizar.'
         : returning ? 'El tiempo sigue detenido. Al validar los datos, se reanudará automáticamente.'
+        : estimatedField(item, 'mesos') || estimatedField(item, 'exp')
+          ? 'No se confirmó el inicio a tiempo. Puedes corregir los valores iniciales antes de reanudar.'
         : complete(point) ? 'Ya puedes cerrar el inventario. Si hiciste cambios antes de la lectura, introduce los valores originales.'
         : 'Espera a ver ✓ Datos validados antes de comprar o ganar EXP. Puedes completar los datos a mano o con una imagen.';
     if (!dirty) {
@@ -184,7 +204,7 @@ export function setupPauseView(getSession, updateState) {
   }
 
   return {
-    render, attachOverlay,
+    render, attachOverlay, checking,
     onRead: (key, values, at) => change(s => dirty ? s : accept(s, values, at, 'screen'), key)
   };
 }
@@ -300,7 +320,7 @@ export function refreshPauseAdjustments(session) {
       amount.textContent = pendingFinal ? '—' : delta(value);
       field.dataset.confirmed = String(value != null);
       field.querySelector('small').textContent = value != null
-        ? item.unchanged ? '✓ Sin cambios' : '✓ Confirmado'
+        ? item.unchanged ? '✓ Sin cambios' : estimatedField(item, key) ? 'Estimado al pausar' : '✓ Confirmado'
         : pendingFinal ? 'Falta la lectura final' : 'Pendiente';
     }
   }
@@ -336,6 +356,11 @@ export function renderPauseResults(result) {
     const section = row(title, item.duration ?? item.endedAt - item.startedAt, item.change);
     if (Object.keys(item.overrides).length) add(section, 'p', 'Corrección manual');
     else if (item.unchanged) add(section, 'p', 'Sin cambios');
+    else if (item.change.mesos == null || item.change.exp == null) add(section, 'p', 'Datos incompletos');
+    else {
+      const estimated = Object.entries(adjustmentFields).filter(([key]) => estimatedField(item, key)).map(([, name]) => name);
+      add(section, 'p', estimated.length ? 'Estimación al pausar · ' + estimated.join(' y ') : '✓ Datos confirmados');
+    }
     const note = (label, { exp, mesos }) => add(section, 'p', [label,
       exp != null && 'EXP ' + delta(exp), mesos != null && 'Mesos ' + delta(mesos)].filter(Boolean).join(' · '));
     for (const entry of item.notes) note(reasons[entry.reason], entry);

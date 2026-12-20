@@ -1,14 +1,15 @@
-import { setupPauseView, readPauseNotes, preparePauseAdjustments, refreshPauseAdjustments, renderPauseResults } from './pause-view.js?v=0.11.2';
-import { finishLevel, createSession, activeMilliseconds, returnToPause, stopSession, finishSession, fillSessionDetails, sameCharacterName, matchesCapture, MAX_LEVELS_PER_SESSION } from './session.js?v=0.11.2';
-import { experienceToNext } from './experience.js?v=0.11.2';
-import { saveProfile } from './profile.js?v=0.11.2';
-import { emptyState, restoreState } from './state.js?v=0.11.2';
-import { setupImageImport } from './ocr.js?v=0.11.2';
-import { setupScreenCapture } from './screen-capture.js?v=0.11.2';
-import { formatDuration } from './live-metrics.js?v=0.11.2';
-import { setupSessionOverlay } from './session-overlay.js?v=0.11.2';
-import { ATTRIBUTES, CHARACTER_FIELDS, COMBAT_FIELDS, PROGRESS_FIELDS } from './character-fields.js?v=0.11.2';
-import { JOBS, profileClass, classLabel, validClass } from './jobs.js?v=0.11.2';
+import { hasEstimatedPause } from './pauses.js?v=0.11.3';
+import { setupPauseView, readPauseNotes, preparePauseAdjustments, refreshPauseAdjustments, renderPauseResults } from './pause-view.js?v=0.11.3';
+import { finishLevel, createSession, activeMilliseconds, returnToPause, stopSession, finishSession, fillSessionDetails, sameCharacterName, matchesCapture, MAX_LEVELS_PER_SESSION } from './session.js?v=0.11.3';
+import { experienceToNext } from './experience.js?v=0.11.3';
+import { saveProfile } from './profile.js?v=0.11.3';
+import { emptyState, restoreState } from './state.js?v=0.11.3';
+import { setupImageImport } from './ocr.js?v=0.11.3';
+import { setupScreenCapture } from './screen-capture.js?v=0.11.3';
+import { formatDuration } from './live-metrics.js?v=0.11.3';
+import { setupSessionOverlay } from './session-overlay.js?v=0.11.3';
+import { ATTRIBUTES, CHARACTER_FIELDS, COMBAT_FIELDS, PROGRESS_FIELDS } from './character-fields.js?v=0.11.3';
+import { JOBS, profileClass, classLabel, validClass } from './jobs.js?v=0.11.3';
 
 const STORAGE_KEY = 'msproject-tracker.v1';
 const $ = id => document.getElementById(id);
@@ -318,7 +319,8 @@ function renderResults() {
   $('result-exp-rate').textContent = formatMetric(elapsed ? result.elapsedExpPerHour : result.expPerHour);
   $('result-mesos').textContent = formatMetric(result.netMesos);
   $('result-mesos-rate').textContent = formatMetric(elapsed ? result.elapsedMesosPerHour : result.mesosPerHour);
-  $('result-duration').textContent = `${dateFormat.format(result.startedAt)} · Tiempo activo ${formatDuration(result.activeMs)} · Tiempo total ${formatDuration(result.elapsedMs)}`;
+  $('result-duration').textContent = `${dateFormat.format(result.startedAt)} · Tiempo activo ${formatDuration(result.activeMs)} · Tiempo total ${formatDuration(result.elapsedMs)}` +
+    (hasEstimatedPause(result) ? ' · Resultado estimado por datos de pausa' : '');
   renderPauseResults(result);
   renderProfileSnapshot(result.characterSnapshot);
 }
@@ -338,7 +340,7 @@ function renderHistory() {
       row.append(cell);
     }
     const character = document.createElement('small');
-    character.textContent = sessionCharacter(session);
+    character.textContent = sessionCharacter(session) + (hasEstimatedPause(session) ? ' · Pausa estimada' : '');
     row.cells[0].append(character);
     const actionCell = document.createElement('td');
     const action = document.createElement('button');
@@ -538,7 +540,7 @@ $('export').addEventListener('click', () => {
     csvText(session.profileId), csvText(JSON.stringify(session.characterSnapshot ?? null)), csvText(session.job), csvText(session.specialization),
     session.pauses?.length, session.pauseTotals && session.pauseTotals.ms / 1000, session.pauseTotals?.exp, session.pauseTotals?.mesos,
     session.rawExp, session.rawMesos, !session.pauseTotals ? 'sin_registro'
-      : session.pauseTotals.exp == null || session.pauseTotals.mesos == null ? 'pendiente' : 'completo',
+      : session.pauseTotals.exp == null || session.pauseTotals.mesos == null ? 'pendiente' : hasEstimatedPause(session) ? 'estimado' : 'completo',
     csvText(session.pauses && JSON.stringify(session.pauses))
   ].join(','));
   const blob = new Blob(['\uFEFF', headers.join(','), '\r\n', rows.join('\r\n')], { type: 'text/csv;charset=utf-8' });
@@ -584,9 +586,12 @@ const startForm = $('start-form');
 startForm.elements.job.append(...Object.keys(JOBS).map(job => new Option(job, job)));
 startForm.elements.job.addEventListener('input', () => updateSpecializations(startForm.elements.specialization.value, startForm));
 setupImageImport(applyScreenValues);
-const pauseView = setupPauseView(() => state.current, updateState);
+const pauseView = setupPauseView(() => state.current, updateState, session => screenCapture.pauseEstimate?.(session));
 const updateOverlay = setupSessionOverlay(pauseView.attachOverlay);
-const screenCapture = setupScreenCapture(() => state.current, applyScreenValues, metrics => updateOverlay(metrics, state.current), pauseView.onRead);
+const screenCapture = setupScreenCapture(() => state.current, applyScreenValues, metrics => {
+  pauseView.checking(metrics?.checkingPause);
+  updateOverlay(metrics, state.current);
+}, pauseView.onRead);
 $('profile-form').elements.job.addEventListener('input', () => updateSpecializations($('profile-form').elements.specialization.value));
 render();
 setInterval(updateClock, 250);

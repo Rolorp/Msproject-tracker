@@ -1,11 +1,11 @@
-import { boundaryKey, boundaryPoint, complete, openPause } from './pauses.js?v=0.11.2';
-import { recognizeSessionFrame, isWalletVisible } from './ocr-image.js?v=0.11.2';
-import { createOcrWorker } from './ocr-worker.js?v=0.11.2';
-import { confirmedProgress, tableLevelReading, freshFinishReading, recordLiveProgress, recordScreenProgress, sameCharacterName, matchesCapture } from './session.js?v=0.11.2';
-import { setupCaptureZones } from './screen-zones.js?v=0.11.2';
-import { liveMetrics, STALE_AFTER } from './live-metrics.js?v=0.11.2';
-import { pickupRegions } from './pickup-log.js?v=0.11.2';
-import { setupPickupCapture } from './pickup-capture.js?v=0.11.2';
+import { boundaryKey, boundaryPoint, complete, openPause, resuming, OPENING_WINDOW_MS } from './pauses.js?v=0.11.3';
+import { recognizeSessionFrame, isWalletVisible } from './ocr-image.js?v=0.11.3';
+import { createOcrWorker } from './ocr-worker.js?v=0.11.3';
+import { confirmedProgress, tableLevelReading, freshFinishReading, recordLiveProgress, recordScreenProgress, sameCharacterName, matchesCapture } from './session.js?v=0.11.3';
+import { setupCaptureZones } from './screen-zones.js?v=0.11.3';
+import { liveMetrics, STALE_AFTER } from './live-metrics.js?v=0.11.3';
+import { pickupRegions } from './pickup-log.js?v=0.11.3';
+import { setupPickupCapture } from './pickup-capture.js?v=0.11.3';
 
 const INTERVAL = 3500;
 const FINAL_BALANCE_INTERVAL = 2500;
@@ -103,8 +103,11 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
       ? `Barra inferior${diagnosis.expMarked ? ' · zona marcada' : ''} · EXP leída hace ${age(diagnosis.capturedAt)} s`
       : tracking && live.exp ? `Última EXP confirmada ${FORMAT.format(live.exp.value)} · hace ${age(live.exp.capturedAt)} s`
       : 'Número de EXP pendiente · comprueba la barra o pulsa Marcar zonas';
-    const confirming = tracking && !!live.pendingWallet;
-    const mesosText = confirming ? 'Verificando un saldo menor con otra lectura' : diagnosis?.inventory === 'read'
+    const checkingPause = diagnosis?.pendingBoundary && diagnosis.pendingBoundary === boundaryKey(getSession());
+    const confirming = tracking && (live.pendingWallet || checkingPause);
+    const mesosText = checkingPause && diagnosis.reviewWallet ? 'Saldo inusual · abre el inventario o completa los mesos a mano'
+      : checkingPause ? 'Verificando el saldo de la pausa · mantén abierto el inventario'
+      : confirming ? 'Verificando saldo · se mantiene la estimación' : diagnosis?.inventory === 'read'
       ? `Saldo leído hace ${age(balanceAt)} s`
       : diagnosis?.inventory === 'pending' ? (connection?.reading && !diagnosis?.interrupted
         ? 'Buscando saldo…' : 'Saldo pendiente · lectura interrumpida')
@@ -197,15 +200,21 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
       projection.hidden = !text;
       $('screen-exp-time').textContent = [
         exp && stamp(exp),
+        metrics.estimatedExp && 'EXP/h estimada por pausa',
         live.pendingLevel && 'Confirmando cambio de nivel',
         !warmupSeconds && exp?.rate === null && exp.level > session.initialLevel && 'EXP/h pendiente · revisa los valores al finalizar'
       ].filter(Boolean).join(' · ');
-      $('screen-mesos').textContent = FORMAT.format(mesos?.value ?? session.initialMesos);
-      $('screen-mesos-time').textContent = mesos ? stamp(mesos) : 'Saldo inicial';
+      $('screen-wallet-label').textContent = metrics.walletVerified ? 'Saldo confirmado' : 'Saldo estimado';
+      $('screen-mesos').textContent = FORMAT.format(metrics.wallet);
+      $('screen-mesos-time').textContent = metrics.walletVerified ? stamp(mesos) : 'Estimación · abre el inventario para confirmar';
       const rateText = mesosRate === null ? '' : ` · ${mesosRate} mesos/h`;
       $('screen-pickups').textContent = metrics.gained + rateText;
-      const source = metrics.gained === 'Pendiente' ? 'Revisa la pausa al finalizar' : metrics.verified ? 'Confirmado por inventario' : 'Estimado por avisos';
+      const source = metrics.gained === 'Pendiente' ? 'Revisa la pausa al finalizar' : metrics.estimatedBreak ? 'Estimado por pausa' : metrics.verified ? 'Confirmado por inventario' : 'Estimado por avisos';
       $('screen-pickups-status').textContent = [source, metrics.detail, warmupSeconds && 'La tasa aparece al minuto activo'].filter(Boolean).join(' · ');
+    }
+    if (metrics && diagnosis?.pendingBoundary && diagnosis.pendingBoundary === boundaryKey(session)) {
+      metrics.checkingPause = diagnosis.reviewWallet ? '⚠ Saldo inusual · revisa el inventario o completa los datos'
+        : 'Verificando saldo · mantén abierto el inventario';
     }
     onMetrics(metrics);
   }
@@ -280,6 +289,7 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
     const progress = recordLiveProgress({ ...live, level: values.level ?? live.level }, values, session, at);
     if (values.exp != null) progress.exp.capturedAt = point.evidence.exp.at;
     if (values.mesos != null) progress.mesos.capturedAt = point.evidence.mesos.at;
+    if (values.mesos != null) progress.walletUncertain = point.evidence.mesos.source === 'estimate';
     delete progress.pendingWallet;
     live = progress;
   }
@@ -407,6 +417,7 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
       }
       pickups.sync(session, video, current.pickupRegions);
       const earnings = phase === 'running' ? pickups.earnings(session.id) : null;
+      const expectedWallet = earnings && session.initialMesos + earnings.value;
       earnings?.beginFrame(capturedAt);
       const hint = current.balanceHint?.resolution === canvas.captureResolution ? current.balanceHint : null;
       const walletVisible = hint && isWalletVisible(frame, hint.box);
@@ -467,14 +478,14 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
               } else if (!readDetails || reading.name && matchesCapture(session, reading)) {
                 // All partial results belong to one frame. A second field
                 // arriving must not count as another confirmation of a level.
-                live = recordScreenProgress(liveBeforeFrame, reading, session, capturedAt, current.lastVideoTime);
+                live = recordScreenProgress(liveBeforeFrame, reading, session, capturedAt, current.lastVideoTime, expectedWallet);
                 if (live.mesos !== liveBeforeFrame.mesos && live.mesos?.capturedAt === capturedAt) {
                   earnings?.wallet(live.mesos.value, capturedAt);
                   pickups.watchWallet(session.id, reading.balanceBox, scale);
                 }
               }
               refresh();
-            }, { balanceOnly, recoverHud: !!session?.pauses?.length,
+            }, { balanceOnly, requireWallet: !!key || phase === 'running', recoverHud: !!session?.pauses?.length,
               scanInventoryLabels: key ? current.boundaryAttempts % 4 === 0 : balanceOnly ? current.finalBalanceAttempts % 3 === 0 : forReview || force, readMap,
               levelBaseline,
               lastProgress: (phase === 'running' || key) && !liveBeforeFrame.pendingLevel ? levelBaseline : undefined,
@@ -509,18 +520,26 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
           notice = 'Revisa el personaje compartido antes de continuar.';
           return;
         }
-        // Confirm a new level on distinct frames, never on partial callbacks
-        // from the same frame. The interval stays paused during this read.
-        const progress = recordLiveProgress(current.boundaryProgress, values, session, capturedAt);
+        // A new level or changed wallet needs distinct frames within this
+        // boundary. Never pin a candidate or copy it on unchanged resume.
+        const prior = current.boundaryProgress;
+        const progress = recordScreenProgress(prior, values, session, capturedAt, current.lastVideoTime, expectedWallet);
         current.boundaryProgress = progress;
-        const result = { mesos: values.mesos };
+        const result = {};
+        if (progress.mesos !== prior.mesos) {
+          result.mesos = progress.mesos.value;
+          pickups.watchWallet(session.id, values.balanceBox, scale);
+        }
         if (progress.exp?.capturedAt === capturedAt) {
           result.exp = progress.exp.value;
           result.level = progress.exp.level;
         }
-        diagnosis = { ...values, capturedAt };
-        if (values.mesos != null) pickups.watchWallet(session.id, values.balanceBox, scale);
-        if (result.exp != null || result.mesos != null) await onBoundary(key, result, capturedAt);
+        diagnosis = progress.pendingWallet
+          ? { ...values, capturedAt, inventory: 'pending', mesos: undefined, pendingBoundary: key, reviewWallet: progress.pendingWallet.review }
+          : { ...values, capturedAt };
+        const pause = openPause(session);
+        const expiredOpening = pause.estimate && !resuming(pause) && capturedAt - pause.startedAt >= OPENING_WINDOW_MS;
+        if (expiredOpening || result.exp != null || result.mesos != null) await onBoundary(key, result, capturedAt);
         return;
       }
       if (balanceOnly) {
@@ -559,11 +578,11 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
         }
         if (values.name) current.characterName = values.name;
         const previousExp = liveBeforeFrame.exp;
-        live = recordScreenProgress(liveBeforeFrame, values, session, capturedAt, current.lastVideoTime);
+        live = recordScreenProgress(liveBeforeFrame, values, session, capturedAt, current.lastVideoTime, expectedWallet);
         if (live.mesos !== liveBeforeFrame.mesos && live.mesos?.capturedAt === capturedAt) {
           earnings?.wallet(live.mesos.value, capturedAt);
           pickups.watchWallet(session.id, values.balanceBox, scale);
-        } else if (!expired && values.inventory === 'missing') earnings?.closed(capturedAt);
+        } else if (live.walletUncertain || (!expired && values.inventory === 'missing')) earnings?.closed(capturedAt);
         latestReading = {
           capturedAt,
           values: { ...retainIdentity(current.details, values), name: current.characterName,
@@ -709,6 +728,16 @@ export function setupScreenCapture(getSession, applyValues, onMetrics, onBoundar
     refresh,
     progress: id => previousSession?.id === id ? { exp: live.exp, pendingLevel: live.pendingLevel } : undefined,
     getPickupSummary: id => pickups.finish(id),
+    pauseEstimate(session) {
+      const meter = pickups.earnings(session.id);
+      if (!meter || (!connection?.ready && !live.exp && !live.mesos && !pickups.snapshot(session.id))) return;
+      const estimate = { mesos: session.initialMesos + meter.value };
+      if (live.exp && !live.pendingLevel) {
+        estimate.level = live.exp.level;
+        estimate.exp = live.exp.value;
+      }
+      return estimate;
+    },
     sync() {
       const session = getSession();
       const previous = previousSession;
