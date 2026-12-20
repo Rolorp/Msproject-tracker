@@ -239,17 +239,143 @@ test('one low frame after two breaks cannot reverse the live rate or change save
   assert.equal(result.expGained, 2287);
 });
 
-test('a repeated real loss including zero is accepted only across distinct recent live frames', () => {
-  const session = start();
+test('a real decrease back to the starting balance needs distinct recent live frames', () => {
+  const session = { ...start(), initialMesos: 0 };
   const read = (previous, at, videoTime, mesos = 0) =>
     recordScreenProgress(previous, { mesos }, session, at, videoTime);
-  const low = read({}, 1000, 1);
-  assert.equal(low.mesos, undefined);
-  assert.equal(read(low, 1000, 2).mesos, undefined);
-  assert.equal(read(low, 1100, 1).mesos, undefined);
-  assert.equal(read(low, 1100, 2, 1).mesos, undefined);
-  assert.equal(read(low, 20000, 20).mesos, undefined);
-  assert.equal(read({ ...low, pendingWallet: { ...low.pendingWallet, resumedAt: -1 } }, 1200, 2).mesos, undefined);
+  const low = read({ mesos: { value: 100000, capturedAt: 900 } }, 1000, 1);
+  assert.equal(low.mesos.value, 100000);
+  assert.equal(read(low, 1000, 2).mesos, low.mesos);
+  assert.equal(read(low, 1100, 1).mesos, low.mesos);
+  assert.equal(read(low, 1100, 2, 1).mesos, low.mesos);
+  assert.equal(read(low, 20000, 20).mesos, low.mesos);
+  assert.equal(read({ ...low, pendingWallet: { ...low.pendingWallet, resumedAt: -1 } }, 1200, 2).mesos, low.mesos);
   assert.deepEqual(read(low, 1200, 2).mesos, { value: 0, capturedAt: 1200 });
   assert.equal(read(low, 1200, 2, 100001).mesos.value, 100001);
+});
+
+test('a single low opening wallet cannot turn the full balance into break income', () => {
+  const opening = pauseSession(start(), 10 * minute);
+  const known = recordLiveProgress({}, before, opening, 9 * minute);
+  const low = recordScreenProgress(known, { ...before, mesos: 0 }, opening, 600010, 1);
+  assert.equal(low.mesos, known.mesos);
+  assert.equal(low.exp.capturedAt, 600010);
+  const good = recordScreenProgress(low, before, opening, 601010, 2);
+  assert.equal(good.pendingWallet, undefined);
+  const captured = setBoundary(opening, { ...before, mesos: good.mesos.value }, 601010, 'screen');
+  const returning = requestResume(captured, 12 * minute);
+  const high = recordScreenProgress(good, { mesos: 210000 }, returning, 720010, 3);
+  assert.equal(high.mesos, good.mesos);
+  assert.equal(recordScreenProgress(high, { mesos: 210000 }, returning, 720110, 3).mesos, good.mesos);
+  const restored = recordScreenProgress(high, before, returning, 721010, 4);
+  const running = resumeSession(returning, 722000, { ...before, mesos: restored.mesos.value });
+  const result = finishSession(stopSession(running, 15 * minute), { ...before, mesos: before.mesos + 4 });
+  assert.equal(result.pauseTotals.mesos, 0);
+  assert.equal(result.netMesos, 10004);
+});
+
+test('confirmed break changes in either direction and a zero wallet remain valid', () => {
+  const returning = requestResume(pause(), 12 * minute);
+  const known = recordLiveProgress({}, before, returning, 10 * minute);
+  for (const mesos of [0, 80000, 115000]) {
+    const first = recordScreenProgress(known, { mesos }, returning, 720010, 3);
+    assert.equal(first.mesos, known.mesos);
+    const second = recordScreenProgress(first, { mesos }, returning, 720610, 4);
+    assert.equal(second.mesos.value, mesos);
+    assert.equal(second.pendingWallet, undefined);
+    const running = resumeSession(returning, 721000, { ...before, mesos: second.mesos.value });
+    const result = finishSession(stopSession(running, 15 * minute), { ...before, mesos: mesos + 4 });
+    assert.equal(result.pauseTotals.mesos, mesos - before.mesos);
+    assert.equal(result.netMesos, 10004);
+  }
+});
+
+test('repeating a stray digit cannot create a negative net at pause entry', () => {
+  const opening = pauseSession(start(), 10 * minute);
+  let live = {};
+  for (const [i, mesos] of [8, 8, 8].entries()) {
+    live = recordScreenProgress(live, { ...before, mesos }, opening, 600010 + i * 700, i);
+    assert.equal(live.pendingWallet.review, true);
+    assert.equal(live.mesos, undefined);
+  }
+  assert.equal(openPause(setBoundary(opening, { mesos: 8 }, 602000, 'manual')).before.mesos, 8);
+  const retry = recordScreenProgress(live, before, opening, 603000, 4);
+  const accepted = recordScreenProgress(retry, before, opening, 604000, 5);
+  assert.equal(accepted.mesos.value, before.mesos);
+  assert.equal(accepted.pendingWallet, undefined);
+});
+
+test('bad live scans in either direction leave pickup estimates intact until inventory recovery', () => {
+  const session = start();
+  let live = recordLiveProgress({}, before, session, 100000);
+  const earnings = createMesosCounter(session.initialMesos);
+  earnings.beginFrame(100000);
+  earnings.wallet(before.mesos, 100000);
+  earnings.closed(100001);
+  earnings.notice(76, 100002);
+  let at = 100002;
+  function scan(values) {
+    at += 650;
+    earnings.beginFrame(at);
+    live = recordScreenProgress(live, values, session, at, at, session.initialMesos + earnings.value);
+    if (live.mesos.capturedAt === at) earnings.wallet(live.mesos.value, at);
+    else earnings.closed(at);
+    return liveMetrics(session, { live, earnings }, at);
+  }
+  for (const mesos of [8, 8, 101000, 101000, 1110076, 1110076]) {
+    const view = scan({ ...before, mesos, exp: 600100 });
+    assert.equal(view.wallet, 110076);
+    assert.equal(view.verified, false);
+    assert.equal(live.exp.value, 600100);
+    assert.equal(live.pendingWallet.review, true);
+  }
+  assert.equal(scan({ inventory: 'missing' }).walletVerified, false);
+  earnings.notice(4, at + 1);
+  assert.equal(scan({ inventory: 'unreadable' }).wallet, 110080);
+  const checked = scan({ mesos: 110085 });
+  assert.equal(checked.gained, '10.085');
+  assert.equal(checked.verified, true);
+});
+
+test('a late purchase and level-up cannot replace a frozen opening estimate after reload', () => {
+  const first = pauseSession(start(), 10 * minute, {}, 'screen', before);
+  const late = setBoundary(restore(first), after, 10 * minute + 11000, 'screen');
+  assert.equal(openPause(late).before.mesos, before.mesos);
+  assert.equal(openPause(late).before.exp, before.exp);
+  assert.match(pausePrompt(late).text, /Inicio de pausa estimado/);
+  assert.equal(pausePrompt(late).valid, false);
+  const running = resumeSession(requestResume(late, 14 * minute), 15 * minute, after);
+  const live = recordLiveProgress({ level: 49 }, after, running, running.resumedAt);
+  const earnings = createMesosCounter(running.initialMesos);
+  earnings.beginFrame(running.resumedAt);
+  earnings.wallet(after.mesos, running.resumedAt);
+  const view = liveMetrics(running, { live, earnings }, running.resumedAt);
+  assert.equal(view.walletVerified, true);
+  assert.equal(view.verified, false);
+  assert.equal(view.estimatedBreak, true);
+  assert.equal(view.estimatedExp, true);
+  assert.equal(view.mesosRate, '60.000');
+  earnings.closed(running.resumedAt + 1);
+  earnings.notice(4, running.resumedAt + 2);
+  assert.equal(liveMetrics(running, { live, earnings }, running.resumedAt + 3).gained, '10.004');
+  const result = finishSession(stopSession(running, 25 * minute), end);
+  assert.equal(result.netMesos, 16000);
+  assert.equal(result.expGained, 17000);
+  assert.equal(result.pauseTotals.mesos, -30000);
+  assert.equal(result.pauseTotals.exp, 10000);
+});
+
+test('an immediate unchanged resume, manual confirmation and stop use the right opening evidence', () => {
+  const first = pauseSession(start(), 10 * minute, { level: 48, exp: 600001 }, 'screen', before);
+  const running = resumeSession(first, 10 * minute + 500, {}, 'unchanged');
+  assert.equal(running.pauses[0].before.exp, 600001);
+  assert.equal(running.pauses[0].after.mesos, before.mesos);
+  assert.equal(liveMetrics(running).estimatedBreak, false);
+  const stopped = finishSession(stopSession(first, 10 * minute + 750), after);
+  assert.equal(stopped.netMesos, 10000);
+  assert.equal(stopped.expGained, 10001);
+  const late = setBoundary(first, after, 11 * minute, 'screen');
+  const corrected = setBoundary(late, { mesos: before.mesos }, 12 * minute);
+  assert.equal(openPause(corrected).before.evidence.mesos.source, 'manual');
+  assert.equal(pausePrompt(corrected).valid, true);
 });

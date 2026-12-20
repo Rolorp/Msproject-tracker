@@ -6,6 +6,10 @@ Entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Use Add
 
 ## Unreleased
 
+### Fixed
+
+- Keep estimated mesos and pickups visible through suspicious inventory readings. Verify changed balances across pause boundaries and flag estimated starting values when the inventory was opened too late. [Issue #34](https://github.com/Rolorp/Msproject-tracker/issues/34)
+
 ## [0.11.2](https://github.com/Rolorp/Msproject-tracker/tree/v0.11.2) - 2026-12-20
 
 ### Fixed

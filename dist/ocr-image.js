@@ -813,7 +813,7 @@ export function isWalletVisible(source, box) {
   return sampled > 0 && pale / sampled >= .65 && blue / sampled >= .25;
 }
 
-async function readFrameBalance(worker, source, getAnalysis, cancelled, { marked, previous, extended, scanLabels, cachedOnly = false, beforeSceneScan }) {
+async function readFrameBalance(worker, source, getAnalysis, cancelled, { marked, previous, extended, scanLabels, requireWallet, cachedOnly = false, beforeSceneScan }) {
   const candidates = [];
   let inventory = 'missing';
   let balanceSource;
@@ -823,6 +823,9 @@ async function readFrameBalance(worker, source, getAnalysis, cancelled, { marked
 
   async function tryBox(box, method, trim = true) {
     if (cancelled() || !box) return undefined;
+    // A label or coin alone can occur elsewhere in the scene. Require
+    // the pale balance field and its blue right edge at pause boundaries.
+    if (requireWallet && !isWalletVisible(source, box)) return undefined;
     const tolerance = (box.y1 - box.y0) * .18;
     if (candidates.some(other => ['x0', 'x1', 'y0', 'y1'].every(edge => Math.abs(other[edge] - box[edge]) <= tolerance))) {
       return undefined;
@@ -910,7 +913,7 @@ async function readFrameBalance(worker, source, getAnalysis, cancelled, { marked
 }
 
 export async function recognizeSessionFrame(worker, source, cancelled, readDetails = false, searchInventory = true, zones = {}, onPartial,
-  { balanceOnly = false, recoverHud = false, scanInventoryLabels = true, readMap = readDetails, previousBalanceBox, lastProgress, levelBaseline = lastProgress } = {}) {
+  { balanceOnly = false, requireWallet = false, recoverHud = false, scanInventoryLabels = true, readMap = readDetails, previousBalanceBox, lastProgress, levelBaseline = lastProgress } = {}) {
   let balance = { inventory: 'pending' };
   const checkCached = lastProgress && previousBalanceBox && !zones.mesos && !balanceOnly;
   if (checkCached) {
@@ -1008,7 +1011,7 @@ export async function recognizeSessionFrame(worker, source, cancelled, readDetai
   };
   if (balance.mesos === undefined) {
     balance = await readFrameBalance(worker, source, getAnalysis, cancelled, {
-      marked: zones.mesos, previous: checkCached ? undefined : previousBalanceBox, extended: searchInventory || checkCached,
+      requireWallet, marked: zones.mesos, previous: checkCached ? undefined : previousBalanceBox, extended: searchInventory || checkCached,
       scanLabels: scanInventoryLabels, beforeSceneScan: readMap ? readLocation : undefined
     });
     if (balance.mesos !== undefined) publishPartial();
