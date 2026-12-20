@@ -365,6 +365,12 @@ try {
       console.log(JSON.stringify(result));
       if (expected) assert.deepEqual(result.amounts, expected.split(',').map(Number), 'pickup sequence');
     }
+  } else if (process.argv.includes('--levels')) {
+    const { replayLevels } = await import('./replay-levels.mjs');
+    const hud = await readFile(new URL('../test/fixtures/capture-hud.png', import.meta.url));
+    const { count, failures } = await evaluate(`(${replayLevels})("data:image/png;base64,${hud.toString('base64')}")`);
+    assert.deepEqual(failures, [], 'wrong or missing badge or EXP');
+    console.log(`1080p resampled HUD · ${count} level and EXP pairs verified`);
   } else if (process.argv.includes('--map-catalog')) {
     const { count, misses } = await evaluate(`(${replayMapCatalog})()`);
     assert.ok(count, 'empty map catalog');

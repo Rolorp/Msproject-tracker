@@ -10,6 +10,12 @@ Entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Use Add
 
 - Keep estimated mesos and pickups visible through suspicious inventory readings. Verify changed balances across pause boundaries and flag estimated starting values when the inventory was opened too late. [Issue #34](https://github.com/Rolorp/Msproject-tracker/issues/34)
 
+## [0.11.2](https://github.com/Rolorp/Msproject-tracker/tree/v0.11.2) - 2026-12-20
+
+### Fixed
+
+- Retry hard-to-read level badges and recover a missing level when the EXP amount and percentage identify the same unique level in two video frames. Detect a level-up when confirmed progress drops from at least 90% to 1% or less and the new EXP fits the next level across two frames, even if the old badge lingers. Keep verified level-ups at finish and request the level for unresolved resets. [Issue #26](https://github.com/Rolorp/Msproject-tracker/issues/26)
+
 ## [0.11.1](https://github.com/Rolorp/Msproject-tracker/tree/v0.11.1) - 2026-12-15
 
 ### Fixed
