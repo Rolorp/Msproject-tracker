@@ -1,11 +1,11 @@
-import { boundaryKey, boundaryPoint, complete, openPause, resuming, OPENING_WINDOW_MS } from './pauses.js?v=0.11.2';
-import { recognizeSessionFrame, isWalletVisible } from './ocr-image.js?v=0.11.2';
-import { createOcrWorker } from './ocr-worker.js?v=0.11.2';
-import { confirmedProgress, tableLevelReading, freshFinishReading, recordLiveProgress, recordScreenProgress, sameCharacterName, matchesCapture } from './session.js?v=0.11.2';
-import { setupCaptureZones } from './screen-zones.js?v=0.11.2';
-import { liveMetrics, STALE_AFTER } from './live-metrics.js?v=0.11.2';
-import { pickupRegions } from './pickup-log.js?v=0.11.2';
-import { setupPickupCapture } from './pickup-capture.js?v=0.11.2';
+import { boundaryKey, boundaryPoint, complete, openPause, resuming, OPENING_WINDOW_MS } from './pauses.js?v=0.11.3';
+import { recognizeSessionFrame, isWalletVisible } from './ocr-image.js?v=0.11.3';
+import { createOcrWorker } from './ocr-worker.js?v=0.11.3';
+import { confirmedProgress, tableLevelReading, freshFinishReading, recordLiveProgress, recordScreenProgress, sameCharacterName, matchesCapture } from './session.js?v=0.11.3';
+import { setupCaptureZones } from './screen-zones.js?v=0.11.3';
+import { liveMetrics, STALE_AFTER } from './live-metrics.js?v=0.11.3';
+import { pickupRegions } from './pickup-log.js?v=0.11.3';
+import { setupPickupCapture } from './pickup-capture.js?v=0.11.3';
 
 const INTERVAL = 3500;
 const FINAL_BALANCE_INTERVAL = 2500;

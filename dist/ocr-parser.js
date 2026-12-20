@@ -1,5 +1,5 @@
-import { CHARACTER_FIELDS } from './character-fields.js?v=0.11.2';
-import { parseOcrClass, validClass } from './jobs.js?v=0.11.2';
+import { CHARACTER_FIELDS } from './character-fields.js?v=0.11.3';
+import { parseOcrClass, validClass } from './jobs.js?v=0.11.3';
 
 export const OCR_FIELDS = CHARACTER_FIELDS;
 

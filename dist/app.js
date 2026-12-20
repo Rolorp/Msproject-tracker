@@ -1,15 +1,15 @@
-import { hasEstimatedPause } from './pauses.js?v=0.11.2';
-import { setupPauseView, readPauseNotes, preparePauseAdjustments, refreshPauseAdjustments, renderPauseResults } from './pause-view.js?v=0.11.2';
-import { finishLevel, createSession, activeMilliseconds, returnToPause, stopSession, finishSession, fillSessionDetails, sameCharacterName, matchesCapture, MAX_LEVELS_PER_SESSION } from './session.js?v=0.11.2';
-import { experienceToNext } from './experience.js?v=0.11.2';
-import { saveProfile } from './profile.js?v=0.11.2';
-import { emptyState, restoreState } from './state.js?v=0.11.2';
-import { setupImageImport } from './ocr.js?v=0.11.2';
-import { setupScreenCapture } from './screen-capture.js?v=0.11.2';
-import { formatDuration } from './live-metrics.js?v=0.11.2';
-import { setupSessionOverlay } from './session-overlay.js?v=0.11.2';
-import { ATTRIBUTES, CHARACTER_FIELDS, COMBAT_FIELDS, PROGRESS_FIELDS } from './character-fields.js?v=0.11.2';
-import { JOBS, profileClass, classLabel, validClass } from './jobs.js?v=0.11.2';
+import { hasEstimatedPause } from './pauses.js?v=0.11.3';
+import { setupPauseView, readPauseNotes, preparePauseAdjustments, refreshPauseAdjustments, renderPauseResults } from './pause-view.js?v=0.11.3';
+import { finishLevel, createSession, activeMilliseconds, returnToPause, stopSession, finishSession, fillSessionDetails, sameCharacterName, matchesCapture, MAX_LEVELS_PER_SESSION } from './session.js?v=0.11.3';
+import { experienceToNext } from './experience.js?v=0.11.3';
+import { saveProfile } from './profile.js?v=0.11.3';
+import { emptyState, restoreState } from './state.js?v=0.11.3';
+import { setupImageImport } from './ocr.js?v=0.11.3';
+import { setupScreenCapture } from './screen-capture.js?v=0.11.3';
+import { formatDuration } from './live-metrics.js?v=0.11.3';
+import { setupSessionOverlay } from './session-overlay.js?v=0.11.3';
+import { ATTRIBUTES, CHARACTER_FIELDS, COMBAT_FIELDS, PROGRESS_FIELDS } from './character-fields.js?v=0.11.3';
+import { JOBS, profileClass, classLabel, validClass } from './jobs.js?v=0.11.3';
 
 const STORAGE_KEY = 'msproject-tracker.v1';
 const $ = id => document.getElementById(id);
