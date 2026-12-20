@@ -1,7 +1,7 @@
-import { pauseTotals, hasEstimatedPause } from './pauses.js?v=0.11.2';
-import { activeMilliseconds } from './session.js?v=0.11.2';
-import { estimateNextLevel } from './experience.js?v=0.11.2';
-import { CLASSIC_WORLD_LEVEL_CAP } from './classic-world-exp.js?v=0.11.2';
+import { pauseTotals, hasEstimatedPause } from './pauses.js?v=0.11.3';
+import { activeMilliseconds } from './session.js?v=0.11.3';
+import { estimateNextLevel } from './experience.js?v=0.11.3';
+import { CLASSIC_WORLD_LEVEL_CAP } from './classic-world-exp.js?v=0.11.3';
 
 const WARMUP_MS = 60_000;
 export const STALE_AFTER = 15_000;

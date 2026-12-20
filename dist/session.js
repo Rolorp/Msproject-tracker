@@ -1,6 +1,6 @@
-import { startPause, closePause, openPause, resuming, resolveOpening, pauseTotals, summarizePauses } from './pauses.js?v=0.11.2';
-import { profileClass, validClass } from './jobs.js?v=0.11.2';
-import { experienceToNext, knownExperienceBetween, canKeepLevel } from './experience.js?v=0.11.2';
+import { startPause, closePause, openPause, resuming, resolveOpening, pauseTotals, summarizePauses } from './pauses.js?v=0.11.3';
+import { profileClass, validClass } from './jobs.js?v=0.11.3';
+import { experienceToNext, knownExperienceBetween, canKeepLevel } from './experience.js?v=0.11.3';
 
 export const MAX_LEVELS_PER_SESSION = 200;
 

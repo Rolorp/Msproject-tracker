@@ -1,8 +1,8 @@
-import { experienceToNext } from './experience.js?v=0.11.2';
-import { pauseSession, resumeSession } from './session.js?v=0.11.2';
+import { experienceToNext } from './experience.js?v=0.11.3';
+import { pauseSession, resumeSession } from './session.js?v=0.11.3';
 import { boundaryKey, boundaryPoint, cancelResume, canSkip, complete, openPause, pauseChange,
-  OPENING_WINDOW_MS, estimatedField, resolveOpening, pausePrompt, pointFields, reasons, requestResume, resuming, setBoundary } from './pauses.js?v=0.11.2';
-import { formatDuration } from './live-metrics.js?v=0.11.2';
+  OPENING_WINDOW_MS, estimatedField, resolveOpening, pausePrompt, pointFields, reasons, requestResume, resuming, setBoundary } from './pauses.js?v=0.11.3';
+import { formatDuration } from './live-metrics.js?v=0.11.3';
 
 const $ = id => document.getElementById(id);
 const signed = new Intl.NumberFormat('es', { signDisplay: 'exceptZero' });
