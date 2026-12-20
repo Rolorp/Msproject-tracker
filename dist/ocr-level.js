@@ -1,5 +1,5 @@
-import { levelBadges } from './ocr-panels.js?v=0.11.1';
-import { panelPixels, pixelCanvas } from './ocr-pixels.js?v=0.11.1';
+import { levelBadges } from './ocr-panels.js?v=0.11.2';
+import { panelPixels, pixelCanvas } from './ocr-pixels.js?v=0.11.2';
 
 export async function readBadgeLevel(worker, source, expBox, cancelled, search) {
   const badges = levelBadges(source, expBox, search);
