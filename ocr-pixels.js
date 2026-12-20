@@ -131,3 +131,14 @@ export function balanceDigits(pixels, threshold) {
   }
   return { data: output, width: outputWidth, height: outputHeight };
 }
+
+export function pixelCanvas(pixels) {
+  const canvas = document.createElement('canvas');
+  canvas.width = pixels.width;
+  canvas.height = pixels.height;
+  const context = canvas.getContext('2d', { willReadFrequently: true, colorSpace: 'srgb' });
+  const image = context.createImageData(pixels.width, pixels.height);
+  image.data.set(pixels.data);
+  context.putImageData(image, 0, 0);
+  return canvas;
+}

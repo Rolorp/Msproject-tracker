@@ -1,4 +1,4 @@
-import { formatDuration } from './live-metrics.js?v=0.11.1';
+import { formatDuration } from './live-metrics.js?v=0.11.2';
 
 const NUMBER = new Intl.NumberFormat('es');
 const PERCENT = new Intl.NumberFormat('es', { style: 'percent', maximumFractionDigits: 2 });
@@ -12,7 +12,7 @@ function mount(doc, attachControls) {
   doc.title = 'MSproject · Sesión';
   const style = doc.createElement('link');
   style.rel = 'stylesheet';
-  style.href = new URL('./session-overlay.css?v=0.11.1', import.meta.url).href;
+  style.href = new URL('./session-overlay.css?v=0.11.2', import.meta.url).href;
   doc.head.append(style);
   doc.body.replaceChildren(doc.importNode(document.getElementById('overlay-template').content, true));
   attachControls(doc);
@@ -52,6 +52,7 @@ function mount(doc, attachControls) {
     const prompt = busy() ? 'Guardando…'
       : !error.hidden ? error.textContent
       : mesos.value === '' ? 'Abre el inventario para confirmar los mesos finales o escríbelos en el tracker.'
+      : level.value === '' ? 'Falta confirmar el nivel final. Deja visible el nivel o escríbelo en el tracker.'
       : exp.value === '' ? 'Falta la EXP final. Deja visible la barra o completa el dato en el tracker.'
       : !ready ? 'Revisa los datos pendientes en el tracker.' : '✓ Datos finales listos para guardar';
     set('finish-prompt', prompt);

@@ -1,14 +1,14 @@
-import { setupPauseView, readPauseNotes, preparePauseAdjustments, refreshPauseAdjustments, renderPauseResults } from './pause-view.js?v=0.11.1';
-import { createSession, activeMilliseconds, returnToPause, stopSession, finishSession, fillSessionDetails, sameCharacterName, matchesCapture, MAX_LEVELS_PER_SESSION } from './session.js?v=0.11.1';
-import { experienceToNext } from './experience.js?v=0.11.1';
-import { saveProfile } from './profile.js?v=0.11.1';
-import { emptyState, restoreState } from './state.js?v=0.11.1';
-import { setupImageImport } from './ocr.js?v=0.11.1';
-import { setupScreenCapture } from './screen-capture.js?v=0.11.1';
-import { formatDuration } from './live-metrics.js?v=0.11.1';
-import { setupSessionOverlay } from './session-overlay.js?v=0.11.1';
-import { ATTRIBUTES, CHARACTER_FIELDS, COMBAT_FIELDS, PROGRESS_FIELDS } from './character-fields.js?v=0.11.1';
-import { JOBS, profileClass, classLabel, validClass } from './jobs.js?v=0.11.1';
+import { setupPauseView, readPauseNotes, preparePauseAdjustments, refreshPauseAdjustments, renderPauseResults } from './pause-view.js?v=0.11.2';
+import { finishLevel, createSession, activeMilliseconds, returnToPause, stopSession, finishSession, fillSessionDetails, sameCharacterName, matchesCapture, MAX_LEVELS_PER_SESSION } from './session.js?v=0.11.2';
+import { experienceToNext } from './experience.js?v=0.11.2';
+import { saveProfile } from './profile.js?v=0.11.2';
+import { emptyState, restoreState } from './state.js?v=0.11.2';
+import { setupImageImport } from './ocr.js?v=0.11.2';
+import { setupScreenCapture } from './screen-capture.js?v=0.11.2';
+import { formatDuration } from './live-metrics.js?v=0.11.2';
+import { setupSessionOverlay } from './session-overlay.js?v=0.11.2';
+import { ATTRIBUTES, CHARACTER_FIELDS, COMBAT_FIELDS, PROGRESS_FIELDS } from './character-fields.js?v=0.11.2';
+import { JOBS, profileClass, classLabel, validClass } from './jobs.js?v=0.11.2';
 
 const STORAGE_KEY = 'msproject-tracker.v1';
 const $ = id => document.getElementById(id);
@@ -285,9 +285,13 @@ function applyScreenValues(values, identity = values) {
       session && values.level < session.initialLevel)) {
     return 'El nivel leído no coincide con el perfil o con la sesión. Revisa el nivel antes de aplicar EXP y mesos.';
   }
-  for (const key of ['level', 'exp', 'mesos']) {
-    setCaptureField(form.elements[key], values[key]);
+  if (session && (values.exp != null || values.level != null)) {
+    const level = finishLevel(session, screenCapture.progress?.(session.id), values);
+    setCaptureField(form.elements.level, level ?? '');
+  } else if (!session) {
+    setCaptureField(form.elements.level, values.level);
   }
+  for (const key of ['exp', 'mesos']) setCaptureField(form.elements[key], values[key]);
   return '';
 }
 
@@ -372,8 +376,7 @@ function render() {
     $('finish-name-hint').hidden = true;
     const form = $('finish-form');
     form.reset();
-    const lastPause = session.pauses?.at(-1);
-    form.elements.level.value = lastPause?.after.level ?? lastPause?.before.level ?? session.initialLevel;
+    form.elements.level.value = finishLevel(session, screenCapture.progress?.(session.id)) ?? '';
     form.elements.level.min = session.initialLevel;
     capturedInputs.set(form.elements.level, form.elements.level.value);
     showFormFeedback(form);
